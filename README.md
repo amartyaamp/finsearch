@@ -2,6 +2,8 @@
 
 **Find historical stock chart shapes that match today — and see what actually happened next.**
 
+👉 **Try it live (free, no login):** [https://finsearch-orpin.vercel.app/](https://finsearch-orpin.vercel.app/)
+
 Pick any stock or index (NSE, BSE, or global like `AAPL` / `MSFT`). FinSearch compares its last **60 trading days** of price & volume shape against **5 years of historical data** (Nifty 50 companies, Nifty 50, and Bank Nifty — ~60,000 windows), overlays the closest past setups, and shows how each matched stock actually moved over the following 5–60 trading days.
 
 > **Note:** FinSearch is a **historical base-rate explorer**, not a price predictor or investment advice.
@@ -31,7 +33,7 @@ Stop with `docker compose down`.
 
 ## Deploy Free ($0/mo)
 
-- **Backend (Hugging Face Spaces — Docker, 16 GB RAM free):** Uses the pre-built image from [deploy/hf-space/Dockerfile](deploy/hf-space/Dockerfile) (`ghcr.io/amartyaamp/finsearch:latest`) with `FINSEARCH_SHOWCASE_API_KEY`, `FINSEARCH_ADMIN_KEY`, and `FINSEARCH_TRUST_PROXY=true`.
+- **Backend (Render Free — Existing Docker Image):** Pulls the pre-built public image `ghcr.io/amartyaamp/finsearch:latest` (built by GitHub Actions, ~148 MiB runtime RAM) with `FINSEARCH_SHOWCASE_API_KEY`, `FINSEARCH_ADMIN_KEY`, and `FINSEARCH_TRUST_PROXY=true`.
 - **Frontend (Vercel Hobby — free):** Import this repo with Root Directory set to `frontend`, and set `API_URL` + `FINSEARCH_SHOWCASE_API_KEY`.
 - *(Railway configs are also included in `railway.toml` and `frontend/railway.toml`.)*
 
