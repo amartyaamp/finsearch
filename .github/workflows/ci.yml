@@ -87,7 +87,7 @@ jobs:
         RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
       run: |
         if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
-          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+          curl -fsS "$RENDER_DEPLOY_HOOK_URL"
           echo "Triggered Render redeploy."
         else
           echo "RENDER_DEPLOY_HOOK_URL secret not set; skipping Render trigger."
