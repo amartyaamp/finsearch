@@ -44,7 +44,7 @@ TEST(EngineTest, QueryReturnsNearestNeighbor) {
 
   // 2. Index Creation (PASS D_TEST)
   FaissIndexBackend backend;
-  backend.build_index({raw_prices}, dummy_meta, D_TEST);
+  backend.build_index({raw_prices}, dummy_meta, D_TEST, "TEST");
 
   // FIX: Total number of indexable windows is now (N - D + 1) = (6 - 3 + 1)
   // = 4. The indexed patterns start at indices 0, 1, 2, 3.

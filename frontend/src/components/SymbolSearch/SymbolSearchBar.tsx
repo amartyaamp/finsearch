@@ -1,12 +1,20 @@
 'use client';
 // ============================================================
 // src/components/SymbolSearch/SymbolSearchBar.tsx
-// Controlled symbol input with a popular-symbols dropdown.
+// Controlled symbol input with instant local filtering +
+// debounced live Yahoo Finance type-ahead, keyboard navigation,
+// and one-click sample chips.
 // ============================================================
 
-import { useState, useRef, useEffect } from 'react';
-import { Search, ChevronDown, X } from 'lucide-react';
-import { POPULAR_SYMBOLS } from '@/lib/constants';
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { Search, ChevronDown, X, Sparkles } from 'lucide-react';
+import {
+  POPULAR_SYMBOLS,
+  QUICK_TRY_SYMBOLS,
+  SYMBOL_CATALOG,
+  type SymbolOption,
+} from '@/lib/constants';
+import { searchSymbols } from '@/lib/api';
 import styles from './SymbolSearchBar.module.css';
 
 interface Props {
@@ -16,9 +24,112 @@ interface Props {
   isLoading?: boolean;
 }
 
+function filterLocalCatalog(query: string): SymbolOption[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...POPULAR_SYMBOLS];
+
+  const scored: { score: number; item: SymbolOption }[] = [];
+  for (const item of SYMBOL_CATALOG) {
+    const sym = item.symbol.toLowerCase();
+    const symBase = sym.replace(/^\^/, '').replace(/\.(ns|bo)$/, '');
+    const name = item.name.toLowerCase();
+
+    if (sym === q || symBase === q) {
+      scored.push({ score: 0, item });
+    } else if (symBase.startsWith(q) || sym.startsWith(q)) {
+      scored.push({ score: 1, item });
+    } else if (name.startsWith(q)) {
+      scored.push({ score: 2, item });
+    } else if (name.split(/[\s&()/-]+/).some((word) => word.startsWith(q))) {
+      scored.push({ score: 3, item });
+    } else if (sym.includes(q) || name.includes(q)) {
+      scored.push({ score: 4, item });
+    }
+  }
+
+  scored.sort((a, b) => a.score - b.score || a.item.name.localeCompare(b.item.name));
+  return scored.slice(0, 8).map((s) => s.item);
+}
+
 export function SymbolSearchBar({ value, onChange, onSubmit, isLoading = false }: Props) {
   const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [remoteResults, setRemoteResults] = useState<SymbolOption[]>([]);
+  const [isFetchingRemote, setIsFetchingRemote] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+
+  const localResults = useMemo(() => filterLocalCatalog(value), [value]);
+
+  // Debounced live lookup via backend Yahoo Finance autocomplete
+  useEffect(() => {
+    const q = value.trim();
+    if (!open || q.length < 2) {
+      setRemoteResults([]);
+      setIsFetchingRemote(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsFetchingRemote(true);
+      try {
+        const fetched = await searchSymbols(q, 8, controller.signal);
+        if (!controller.signal.aborted) {
+          setRemoteResults(
+            fetched.map((item) => ({
+              symbol: item.symbol,
+              name: item.name,
+              exchange: item.exchange,
+              type: item.type,
+            })),
+          );
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setRemoteResults([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsFetchingRemote(false);
+        }
+      }
+    }, 260);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [value, open]);
+
+  // Merge local + remote suggestions without duplicates
+  const suggestions = useMemo<SymbolOption[]>(() => {
+    const q = value.trim();
+    if (!q) return localResults;
+
+    const merged: SymbolOption[] = [];
+    const seen = new Set<string>();
+
+    for (const item of localResults) {
+      const key = item.symbol.toUpperCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+    for (const item of remoteResults) {
+      const key = item.symbol.toUpperCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+    return merged.slice(0, 10);
+  }, [value, localResults, remoteResults]);
+
+  // Reset highlighted index when suggestion list changes
+  useEffect(() => {
+    setActiveIndex(-1);
+  }, [suggestions.length, value]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -31,19 +142,48 @@ export function SymbolSearchBar({ value, onChange, onSubmit, isLoading = false }
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter' && value.trim()) {
-      setOpen(false);
-      onSubmit(value.trim().toUpperCase());
-    }
-    if (e.key === 'Escape') setOpen(false);
-  }
-
   function handleSelect(sym: string) {
     onChange(sym);
     setOpen(false);
+    setActiveIndex(-1);
     onSubmit(sym);
   }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!open) setOpen(true);
+      setActiveIndex((prev) => (suggestions.length === 0 ? -1 : (prev + 1) % suggestions.length));
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) setOpen(true);
+      setActiveIndex((prev) =>
+        suggestions.length === 0 ? -1 : prev <= 0 ? suggestions.length - 1 : prev - 1,
+      );
+      return;
+    }
+    if (e.key === 'Enter') {
+      if (open && activeIndex >= 0 && activeIndex < suggestions.length) {
+        e.preventDefault();
+        handleSelect(suggestions[activeIndex].symbol);
+        return;
+      }
+      if (value.trim()) {
+        e.preventDefault();
+        setOpen(false);
+        onSubmit(value.trim().toUpperCase());
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  }
+
+  const hasQuery = value.trim().length > 0;
 
   return (
     <div ref={ref} className={styles.wrapper}>
@@ -53,47 +193,128 @@ export function SymbolSearchBar({ value, onChange, onSubmit, isLoading = false }
           id="symbol-input"
           type="text"
           className={styles.input}
-          placeholder="Enter symbol — e.g. RELIANCE.NS, AAPL, ^NSEI"
+          placeholder="Search by company or ticker — e.g. Reliance, HDFC, Bank Nifty, HAL"
           value={value}
-          onChange={(e) => onChange(e.target.value.toUpperCase())}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setOpen(true);
+          }}
           onKeyDown={handleKeyDown}
           onFocus={() => setOpen(true)}
           autoComplete="off"
           spellCheck={false}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="symbol-suggestions-listbox"
+          aria-autocomplete="list"
         />
         {value && (
-          <button className={styles.clearBtn} onClick={() => { onChange(''); setOpen(false); }} aria-label="Clear">
+          <button
+            type="button"
+            className={styles.clearBtn}
+            onClick={() => {
+              onChange('');
+              setRemoteResults([]);
+              setOpen(true);
+            }}
+            aria-label="Clear"
+          >
             <X size={14} />
           </button>
         )}
         <button
+          type="button"
           className={styles.toggleBtn}
           onClick={() => setOpen((o) => !o)}
-          aria-label="Popular symbols"
+          aria-label="Toggle symbol suggestions"
         >
           <ChevronDown size={14} className={open ? styles.chevronOpen : ''} />
         </button>
         <button
           id="search-btn"
+          type="button"
           className={styles.searchBtn}
-          onClick={() => value.trim() && onSubmit(value.trim().toUpperCase())}
+          onClick={() => {
+            if (!value.trim()) return;
+            setOpen(false);
+            // If user typed a company name that unambiguously matches top suggestion, use its ticker
+            const trimmed = value.trim();
+            const exactTicker = suggestions.find(
+              (s) => s.symbol.toUpperCase() === trimmed.toUpperCase(),
+            );
+            const target = exactTicker
+              ? exactTicker.symbol
+              : /\s/.test(trimmed) && suggestions.length > 0
+                ? suggestions[0].symbol
+                : trimmed.toUpperCase();
+            onChange(target);
+            onSubmit(target);
+          }}
           disabled={!value.trim() || isLoading}
         >
           {isLoading ? <span className={styles.spinner} /> : 'Search'}
         </button>
       </div>
 
+      {/* One-click try chips */}
+      <div className={styles.quickRow} aria-label="Quick example stocks">
+        <span className={styles.quickLabel}>
+          <Sparkles size={12} /> Try:
+        </span>
+        {QUICK_TRY_SYMBOLS.map((item) => (
+          <button
+            key={item.symbol}
+            type="button"
+            className={styles.quickChip}
+            onClick={() => handleSelect(item.symbol)}
+            disabled={isLoading}
+          >
+            {item.name}
+          </button>
+        ))}
+      </div>
+
       {open && (
-        <ul className={styles.dropdown}>
-          <li className={styles.dropdownLabel}>Popular Symbols</li>
-          {POPULAR_SYMBOLS.map((s) => (
-            <li key={s.value}>
-              <button className={styles.dropdownItem} onClick={() => handleSelect(s.value)}>
-                <span className={styles.dropdownSymbol}>{s.value}</span>
-                <span className={styles.dropdownName}>{s.label}</span>
-              </button>
+        <ul
+          id="symbol-suggestions-listbox"
+          role="listbox"
+          className={hasQuery ? styles.dropdownList : styles.dropdownGrid}
+        >
+          <li className={styles.dropdownLabel}>
+            <span>
+              {hasQuery
+                ? `Matches for "${value.trim()}"`
+                : 'Popular Indian Indices & Stocks'}
+            </span>
+            {isFetchingRemote && (
+              <span className={styles.dropdownHint}>Searching NSE / BSE…</span>
+            )}
+          </li>
+
+          {suggestions.length > 0 ? (
+            suggestions.map((s, idx) => (
+              <li key={s.symbol} role="option" aria-selected={idx === activeIndex}>
+                <button
+                  type="button"
+                  className={`${styles.dropdownItem} ${idx === activeIndex ? styles.dropdownItemActive : ''}`}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => handleSelect(s.symbol)}
+                >
+                  <div className={styles.dropdownTop}>
+                    <span className={styles.dropdownNamePrimary}>{s.name}</span>
+                    <span className={styles.exchangeBadge}>{s.exchange}</span>
+                  </div>
+                  <span className={styles.dropdownSymbol}>{s.symbol}</span>
+                </button>
+              </li>
+            ))
+          ) : (
+            <li className={styles.dropdownEmpty}>
+              {isFetchingRemote
+                ? 'Searching Yahoo Finance for NSE / BSE tickers…'
+                : 'No suggestions found — press Enter to search the exact ticker (add .NS for NSE stocks).'}
             </li>
-          ))}
+          )}
         </ul>
       )}
     </div>

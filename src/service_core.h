@@ -20,7 +20,8 @@ public:
 
     void build_index(const std::vector<std::vector<float>> &feature_series,
                      const std::vector<RowMetadata> &metadata,
-                     int window_size);
+                     int window_size,
+                     const std::string &instrument);
 
     void save_index(const std::string &index_path);
 
@@ -29,6 +30,10 @@ public:
     std::vector<SearchResult>
     search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
            int window_size);
+
+    std::vector<SearchResult>
+    search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
+           int window_size, const QueryExclusion &exclude);
 
     size_t get_total_vectors() const;
 };

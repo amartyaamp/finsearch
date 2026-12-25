@@ -8,3 +8,13 @@ fin_search
 fin_search_test
 .git/
 .vscode/
+*.faiss
+*.faiss.meta
+*.prices.csv
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/
+data/nifty_50.csv
+frontend/node_modules/
+frontend/.next/

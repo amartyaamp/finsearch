@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y \
     python3 \
     python3-pip \
     # Compiles gtest static library from source installed by libgtest-dev
-    && cd /usr/src/googletest/googletest && cmake . && make && cp lib/*.a /usr/lib \ 
+    && cd /usr/src/googletest/googletest && cmake . && make && cp lib/*.a /usr/lib \
     && rm -rf /var/lib/apt/lists/*
 
 # --- NEW FIX: UPGRADE CMAKE TO 3.28 ---
@@ -44,23 +44,34 @@ RUN cmake -DFAISS_ENABLE_GPU=OFF \
     make install && \
     ldconfig
 
-# 3. Final Setup & Build Project
+# 3. Install Python dependencies (cached independently of source edits)
 WORKDIR /workspace
-COPY . /workspace
-RUN cmake . && make && make install && ldconfig
-
-# 4. Install Python dependencies
-COPY api/requirements.txt /workspace/api/
+COPY api/requirements.txt /workspace/api/requirements.txt
 RUN pip3 install --no-cache-dir -r /workspace/api/requirements.txt
 
-# Switch to /app for execution (matches volume mounts)
+# 4. Build C++ Core and Unit Tests (cached unless CMakeLists.txt, src/, or tests/ change)
+COPY CMakeLists.txt /workspace/CMakeLists.txt
+COPY src/ /workspace/src/
+COPY tests/ /workspace/tests/
+RUN cmake . && make -j$(nproc) && make install && ldconfig
+
+# 5. Copy Python API and Pre-index Scripts
+COPY api/ /workspace/api/
+COPY scripts/ /workspace/scripts/
+
+# 6. Runtime environment
+ENV PYTHONPATH=/workspace
+ENV FIN_INDEX_PATH=/app/nifty.faiss
+ENV PYTHONUNBUFFERED=1
+
+# Switch to /app for execution
 WORKDIR /app
 
-# 5. Pre-index Data for Production
-# This builds nifty.faiss and nifty.faiss.meta into the image
-RUN cd /workspace && python3 scripts/pre_index.py
-RUN cp /workspace/nifty.faiss /app/nifty.faiss || true
-RUN cp /workspace/nifty.faiss.meta /app/nifty.faiss.meta || true
+# 7. Pre-index 5y Nifty 50 (^NSEI), Bank Nifty (^NSEBANK), and Nifty 50 constituents
+RUN cd /workspace && python3 scripts/pre_index.py && \
+    mv /workspace/nifty.faiss /workspace/nifty.faiss.meta /workspace/nifty.faiss.prices.csv /app/
 
-# Default command: run C++ tests and Python API tests (Overridden by docker-compose in prod)
+EXPOSE 8000
+
+# Default command: run C++ tests and Python API tests (Overridden by Railway / docker-compose in prod)
 CMD ["bash", "-c", "fin_search_test && pytest /workspace/api/tests/test_api.py"]

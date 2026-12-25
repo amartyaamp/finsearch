@@ -7,8 +7,15 @@
 using FaissSearchResults = std::pair<std::vector<float>, std::vector<long>>;
 
 struct WindowMetadata {
+  std::string instrument;
   std::string start_date;
   std::string end_date;
+};
+
+struct QueryExclusion {
+  std::string instrument; // Empty = no exclusion; compared case-insensitively after trim
+  std::string start_date; // Inclusive ISO "YYYY-MM-DD"
+  std::string end_date;   // Inclusive ISO "YYYY-MM-DD"
 };
 
 struct SearchResult {
@@ -27,7 +34,8 @@ public:
   // metadata
   virtual void
   build_index(const std::vector<std::vector<float>> &feature_series,
-              const std::vector<RowMetadata> &metadata, int window_size) = 0;
+              const std::vector<RowMetadata> &metadata, int window_size,
+              const std::string &instrument) = 0;
 
   // Persist the current index to disk
   virtual void save_index(const std::string &index_path) = 0;
@@ -39,4 +47,11 @@ public:
   virtual std::vector<SearchResult>
   search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
          int window_size) = 0;
+
+  virtual std::vector<SearchResult>
+  search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
+         int window_size, const QueryExclusion &exclude) {
+    (void)exclude;
+    return search(query_series, k_neighbors, window_size);
+  }
 };

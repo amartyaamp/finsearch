@@ -13,6 +13,7 @@ typedef struct {
     float distance;
     float confidence_score;
     long index;
+    const char* instrument;
     const char* start_date;
     const char* end_date;
 } CSearchResult;
@@ -25,7 +26,7 @@ void fin_search_service_destroy(FinSearchServiceHandle handle);
 
 // Build an index from a given CSV file directly
 // Returns 0 on success, negative on error
-int fin_search_service_build_index_from_csv(FinSearchServiceHandle handle, const char* csv_file_path, int window_size);
+int fin_search_service_build_index_from_csv(FinSearchServiceHandle handle, const char* csv_file_path, const char* instrument, int window_size);
 
 // Save the current index to disk
 // Returns 0 on success, negative on error
@@ -45,6 +46,21 @@ CSearchResult* fin_search_service_search(
     size_t num_features,
     size_t window_size,
     int k_neighbors,
+    size_t* out_count
+);
+
+// Search the index while excluding matches overlapping the query instrument/date range.
+// Passing NULL or "" for exclude_instrument behaves identically to fin_search_service_search.
+// Passing NULL for exclude_start_date / exclude_end_date maps to "".
+CSearchResult* fin_search_service_search_excluding(
+    FinSearchServiceHandle handle,
+    const float** query_series,
+    size_t num_features,
+    size_t window_size,
+    int k_neighbors,
+    const char* exclude_instrument,
+    const char* exclude_start_date,
+    const char* exclude_end_date,
     size_t* out_count
 );
 

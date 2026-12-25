@@ -18,8 +18,13 @@ fin_search_test
 # Generated Index Files
 *.faiss
 *.faiss.meta
+*.prices.csv
 *.index
 *.index.meta
+
+# Python
+__pycache__/
+*.py[cod]
 
 # Binaries
 fin_search

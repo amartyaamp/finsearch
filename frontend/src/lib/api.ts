@@ -17,6 +17,8 @@ export const apiClient = axios.create({
 
 // ─── Types ────────────────────────────────────────────────
 
+export type OHLCVPeriod = '6mo' | '1y' | '3y' | '5y';
+
 export interface OHLCVBar {
   time: string;   // "YYYY-MM-DD"
   open: number;
@@ -26,15 +28,19 @@ export interface OHLCVBar {
   volume: number;
 }
 
+export interface MatchOutcome {
+  pct: number;
+  bars: OHLCVBar[];
+}
+
 export interface SearchMatch {
-  distance: number;
-  confidence_score: number;
-  index: number;
+  instrument: string;
   start_date: string;
   end_date: string;
-  // enriched on the client side after fetching outcome data:
-  outcome_pct?: number | null;
-  outcome_candles?: OHLCVBar[];
+  distance: number;
+  confidence_score: number;
+  bars: OHLCVBar[];
+  outcome: MatchOutcome | null;
 }
 
 export interface SearchResponse {
@@ -42,79 +48,73 @@ export interface SearchResponse {
   results: SearchMatch[];
 }
 
+export interface SymbolSuggestion {
+  symbol: string;
+  name: string;
+  exchange: string;
+  type: string;
+}
+
+interface SymbolSearchResponse {
+  results: SymbolSuggestion[];
+}
+
 // ─── API Functions ────────────────────────────────────────
 
 /**
- * Fetch OHLCV candlestick data for a symbol over a date range.
- * Omit fromDate / toDate to get the last year of data.
+ * Live type-ahead symbol lookup via backend Yahoo Finance autocomplete.
+ */
+export async function searchSymbols(
+  query: string,
+  limit: number = 8,
+  signal?: AbortSignal,
+): Promise<SymbolSuggestion[]> {
+  const cleaned = query.trim();
+  if (!cleaned) return [];
+  const { data } = await apiClient.get<SymbolSearchResponse>('/symbols/search', {
+    params: { q: cleaned, limit },
+    signal,
+    timeout: 8_000,
+  });
+  return Array.isArray(data?.results) ? data.results : [];
+}
+
+/**
+ * Fetch OHLCV candlestick data for a symbol over a date range or period.
+ * Omit fromDate / toDate and period to get the last year ("1y") of data.
  */
 export async function fetchOHLCV(
   symbol: string,
   fromDate?: string,
   toDate?: string,
+  period?: OHLCVPeriod,
+  signal?: AbortSignal,
 ): Promise<OHLCVBar[]> {
   const params: Record<string, string> = { symbol };
   if (fromDate) params.from_date = fromDate;
   if (toDate) params.to_date = toDate;
+  if (period) params.period = period;
 
-  const { data } = await apiClient.get<OHLCVBar[]>('/ohlcv', { params });
+  const { data } = await apiClient.get<OHLCVBar[]>('/ohlcv', { params, signal });
   return data;
 }
 
 /**
  * Run a pattern search for a symbol.
- * Returns matched historical windows sorted by confidence.
+ * Returns matched historical windows sorted by confidence,
+ * with instrument, bars, and outcome populated by the backend.
  */
 export async function searchSymbol(
   symbol: string,
   windowSize: number = 60,
   kNeighbors: number = 5,
+  outcomeDays: number = 20,
 ): Promise<SearchMatch[]> {
   const { data } = await apiClient.post<SearchResponse>('/search/symbol', {
     symbol,
     window_size: windowSize,
     k_neighbors: kNeighbors,
+    outcome_days: outcomeDays,
   });
   return data.results;
-}
-
-/**
- * Enrich a list of matches by fetching the outcome bars
- * (the N candles immediately after each match's end_date)
- * and computing the percentage price change.
- */
-export async function enrichMatchesWithOutcomes(
-  symbol: string,
-  matches: SearchMatch[],
-  outcomeDays: number = 20,
-): Promise<SearchMatch[]> {
-  return Promise.all(
-    matches.map(async (match) => {
-      try {
-        // Fetch bars starting from the day after match ends
-        const afterStart = offsetDate(match.end_date, 1);
-        const afterEnd = offsetDate(match.end_date, outcomeDays + 5);
-        const bars = await fetchOHLCV(symbol, afterStart, afterEnd);
-        const slicedBars = bars.slice(0, outcomeDays);
-
-        if (slicedBars.length === 0) return { ...match, outcome_pct: null, outcome_candles: [] };
-
-        const entryClose = slicedBars[0].open;
-        const exitClose = slicedBars[slicedBars.length - 1].close;
-        const outcome_pct = ((exitClose - entryClose) / entryClose) * 100;
-
-        return { ...match, outcome_pct, outcome_candles: slicedBars };
-      } catch {
-        return { ...match, outcome_pct: null, outcome_candles: [] };
-      }
-    }),
-  );
-}
-
-// ─── Helpers ─────────────────────────────────────────────
-
-function offsetDate(dateStr: string, days: number): string {
-  const d = new Date(dateStr);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().split('T')[0];
 }

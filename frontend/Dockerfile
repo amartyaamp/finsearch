@@ -13,7 +13,8 @@ RUN npm ci
 FROM base AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+COPY package.json package-lock.json next.config.js tsconfig.json .eslintrc.json ./
+COPY src ./src
 
 # Disable Next.js telemetry
 ENV NEXT_TELEMETRY_DISABLED=1

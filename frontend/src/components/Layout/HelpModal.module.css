@@ -1,0 +1,212 @@
+/* HelpModal.module.css */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 580px;
+  max-height: calc(100vh - 32px);
+  background: #0f172a;
+  border: 1px solid #1f2d47;
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #e2e8f0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: #0b1120;
+  border-bottom: 1px solid #1f2d47;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.titleIcon {
+  color: #818cf8;
+  flex-shrink: 0;
+}
+
+.title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.closeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #1f2d47;
+  background: #111827;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.closeBtn:hover {
+  background: rgba(99, 102, 241, 0.18);
+  color: #f1f5f9;
+}
+
+.body {
+  padding: 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sectionTitle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.sectionIcon {
+  color: #818cf8;
+  flex-shrink: 0;
+}
+
+.stepList {
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stepList strong {
+  color: #f1f5f9;
+}
+
+.legendList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.legendList li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.legendList code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: rgba(99, 102, 241, 0.14);
+  color: #a5b4fc;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.swatchSolid {
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: #818cf8;
+  flex-shrink: 0;
+}
+
+.swatchDashed {
+  width: 18px;
+  height: 0;
+  border-top: 2px dashed #f59e0b;
+  flex-shrink: 0;
+}
+
+.swatchDotted {
+  width: 18px;
+  height: 0;
+  border-top: 2px dotted #10b981;
+  flex-shrink: 0;
+}
+
+.noteText {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.noteText strong {
+  color: #e2e8f0;
+}
+
+.disclaimerBox {
+  background: rgba(245, 158, 11, 0.07);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.disclaimerHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #fbbf24;
+  font-size: 12px;
+}
+
+.disclaimerIcon {
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .backdrop {
+    padding: 10px;
+    align-items: flex-end;
+  }
+
+  .dialog {
+    max-height: 88vh;
+    border-radius: 14px;
+  }
+
+  .body {
+    padding: 14px;
+    gap: 14px;
+  }
+}

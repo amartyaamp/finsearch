@@ -2,13 +2,14 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'FinSearch — Financial Pattern Search Engine',
+  title: 'FinSearch — Historical Base-Rate & Pattern Explorer',
   description:
-    'Find historical stock price patterns that match the current market shape using FAISS vector search, Z-score normalisation, and live Yahoo Finance data.',
-  keywords: ['stock pattern search', 'FAISS', 'technical analysis', 'NSE', 'BSE', 'quantitative finance'],
+    'Explore historical price-and-volume analogues across 5 years of Nifty 50 & Bank Nifty history using Z-score normalization and FAISS similarity search. Historical base rates only — not financial advice.',
+  keywords: ['NSE', 'Nifty 50', 'historical base rates', 'pattern search', 'FAISS', 'technical analysis'],
   openGraph: {
-    title: 'FinSearch — Financial Pattern Search Engine',
-    description: 'Find historical stock patterns that match today\'s market shape.',
+    title: 'FinSearch — Historical Base-Rate & Pattern Explorer',
+    description:
+      'Find historical price-and-volume setups across Nifty 50 that resemble the last 60 trading days — and inspect their historical base-rate outcomes.',
     type: 'website',
   },
 };

@@ -4,7 +4,7 @@
   min-height: 100vh;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 0 24px 80px;
+  padding: 0 24px 72px;
 }
 
 /* ── Hero ───────────────────────────────────────────── */
@@ -12,8 +12,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 24px;
-  padding: 64px 0 48px;
+  gap: 20px;
+  padding: 52px 0 36px;
   text-align: center;
 }
 
@@ -24,17 +24,19 @@
   background: rgba(99, 102, 241, 0.1);
   border: 1px solid rgba(99, 102, 241, 0.3);
   border-radius: 20px;
-  padding: 6px 16px;
+  padding: 5px 14px;
   font-size: 12px;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: #818cf8;
+  max-width: 100%;
 }
 
 .heroBadgeDot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  flex-shrink: 0;
   background: #6366f1;
   box-shadow: 0 0 8px rgba(99, 102, 241, 0.8);
   animation: pulse 2s infinite;
@@ -46,10 +48,10 @@
 }
 
 .heroTitle {
-  font-size: clamp(32px, 5vw, 56px);
+  font-size: clamp(28px, 5vw, 52px);
   font-weight: 800;
   letter-spacing: -0.03em;
-  line-height: 1.1;
+  line-height: 1.12;
   color: #f1f5f9;
   max-width: 760px;
 }
@@ -62,10 +64,10 @@
 }
 
 .heroSubtitle {
-  font-size: 17px;
-  color: #64748b;
-  max-width: 560px;
-  line-height: 1.7;
+  font-size: 16px;
+  color: #94a3b8;
+  max-width: 580px;
+  line-height: 1.65;
 }
 
 /* ── Error ──────────────────────────────────────────── */
@@ -79,7 +81,7 @@
 .results {
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 24px;
   padding-top: 8px;
 }
 
@@ -94,35 +96,119 @@
   font-weight: 700;
   color: #f1f5f9;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .sectionSymbol {
+  font-size: 13px;
+  font-weight: 600;
   font-family: 'JetBrains Mono', monospace;
   color: #818cf8;
-}
-
-.outcomesBadge {
-  font-size: 12px;
-  font-weight: 500;
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
-  border: 1px solid rgba(245, 158, 11, 0.3);
-  border-radius: 20px;
-  padding: 3px 10px;
-  animation: fadeIn 0.3s;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  border-radius: 6px;
+  padding: 2px 8px;
 }
 
 .sectionSubtitle {
   font-size: 14px;
-  color: #475569;
+  color: #94a3b8;
 }
+
+/* ── Outcome summary banner ──────────────────────────── */
+.summaryBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 20px;
+  background: linear-gradient(135deg, rgba(17, 24, 39, 0.95), rgba(15, 23, 42, 0.95));
+  border: 1px solid #1f2d47;
+  border-radius: 14px;
+  padding: 16px 20px;
+}
+
+.summaryMain {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 260px;
+}
+
+.summaryTextWrap {
+  min-width: 0;
+}
+
+.summaryIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.summaryIconPos {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.summaryIconNeg {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.summaryHeadline {
+  font-size: 15px;
+  color: #e2e8f0;
+  line-height: 1.4;
+}
+
+.summaryHeadline strong {
+  color: #fff;
+}
+
+.summaryNote {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.summaryStats {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.summaryStat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.summaryStatLabel {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b;
+}
+
+.summaryStatValue {
+  font-size: 17px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.textPos { color: #10b981; }
+.textNeg { color: #ef4444; }
 
 /* ── Chart section ───────────────────────────────────── */
 .chartSection {
@@ -136,7 +222,7 @@
 
 .tabs {
   display: flex;
-  gap: 0;
+  flex-wrap: wrap;
   background: #0a0e1a;
   border-bottom: 1px solid #1f2d47;
   padding: 8px 12px;
@@ -148,12 +234,12 @@
   align-items: center;
   gap: 6px;
   background: none;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 8px;
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
-  color: #475569;
+  color: #64748b;
   padding: 7px 14px;
   transition: background 0.15s, color 0.15s;
 }
@@ -166,11 +252,11 @@
 .tab.tabActive {
   background: #111827;
   color: #818cf8;
-  border: 1px solid #1f2d47;
+  border-color: #1f2d47;
 }
 
-/* Remove border for inner chart so chartSection border is the only one */
-.chartSection > div:last-child {
+/* Remove border for non-fullscreen inner chart so chartSection border is the only one */
+.chartSection > div:last-child:not([class*='wrapperFullscreen']) {
   border: none;
   border-radius: 0;
 }
@@ -182,58 +268,72 @@
   gap: 16px;
 }
 
+.matchHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .matchTitle {
   font-size: 16px;
   font-weight: 600;
-  color: #94a3b8;
+  color: #e2e8f0;
   letter-spacing: 0.02em;
 }
 
-/* ── Stats row (empty state) ─────────────────────────── */
-.statsRow {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-top: 32px;
+.matchHint {
+  font-size: 12px;
+  color: #64748b;
 }
 
-@media (max-width: 768px) {
-  .statsRow { grid-template-columns: 1fr 1fr; }
+/* ── Mobile breakpoints ──────────────────────────────── */
+@media (max-width: 640px) {
+  .main {
+    padding: 0 14px 56px;
+  }
+
+  .hero {
+    gap: 16px;
+    padding: 32px 0 24px;
+  }
+
+  .heroBadge {
+    font-size: 11px;
+    padding: 4px 11px;
+  }
+
+  .heroSubtitle {
+    font-size: 14px;
+  }
+
+  .sectionTitle {
+    font-size: 20px;
+  }
+
+  .summaryBanner {
+    padding: 14px;
+  }
+
+  .tab {
+    font-size: 12px;
+    padding: 6px 10px;
+  }
 }
 
 @media (max-width: 480px) {
-  .statsRow { grid-template-columns: 1fr; }
-}
+  .summaryMain {
+    min-width: 0;
+  }
 
-.statBox {
-  background: #111827;
-  border: 1px solid #1f2d47;
-  border-radius: 12px;
-  padding: 20px;
-  text-align: center;
-  transition: border-color 0.2s;
-}
+  .summaryStats {
+    width: 100%;
+    justify-content: space-between;
+    gap: 12px;
+  }
 
-.statBox:hover { border-color: #334155; }
-
-.statLabel {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #475569;
-  margin-bottom: 6px;
-}
-
-.statValue {
-  font-size: 22px;
-  font-weight: 800;
-  font-family: 'JetBrains Mono', monospace;
-  color: #818cf8;
-  margin-bottom: 4px;
-}
-
-.statSub {
-  font-size: 12px;
-  color: #334155;
+  .summaryStat {
+    align-items: flex-start;
+  }
 }

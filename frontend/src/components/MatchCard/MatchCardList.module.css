@@ -7,8 +7,12 @@
   width: 100%;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px) and (min-width: 481px) {
   .grid { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 480px) {
+  .grid { grid-template-columns: 1fr; }
 }
 
 /* Skeleton loader */

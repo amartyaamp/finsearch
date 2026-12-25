@@ -39,7 +39,7 @@ export function MatchCardList({ matches, isLoading, selectedIndex, onSelect }: P
     <div className={styles.grid}>
       {matches.map((match, i) => (
         <MatchCard
-          key={match.index}
+          key={`${match.instrument}-${match.start_date}`}
           match={match}
           rank={i + 1}
           isSelected={selectedIndex === i}

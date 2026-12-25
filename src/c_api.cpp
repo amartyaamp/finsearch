@@ -2,8 +2,30 @@
 #include "service_core.h"
 #include "csv_parser.h"
 #include "csv_data_source.h"
+#include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <stdexcept>
+#include <string>
+
+namespace {
+
+bool is_valid_c_instrument(const char* instrument) {
+    if (!instrument) return false;
+    bool has_non_space = false;
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(instrument); *p; ++p) {
+        if (*p == ',' || *p == '\n' || *p == '\r') {
+            return false;
+        }
+        if (!std::isspace(*p)) {
+            has_non_space = true;
+        }
+    }
+    return has_non_space;
+}
+
+} // namespace
 
 extern "C" {
 
@@ -17,25 +39,21 @@ void fin_search_service_destroy(FinSearchServiceHandle handle) {
     }
 }
 
-int fin_search_service_build_index_from_csv(FinSearchServiceHandle handle, const char* csv_file_path, int window_size) {
-    if (!handle || !csv_file_path) return -1;
+int fin_search_service_build_index_from_csv(FinSearchServiceHandle handle, const char* csv_file_path, const char* instrument, int window_size) {
+    if (!handle || !csv_file_path || !is_valid_c_instrument(instrument)) return -1;
     try {
         FinSearchService* service = static_cast<FinSearchService*>(handle);
         auto data = load_csv_data(csv_file_path);
         
-        if (data.features.empty() || data.features[0].size() < window_size) {
+        if (window_size <= 0 || data.features.empty() || data.features[0].size() < static_cast<size_t>(window_size)) {
             return -2;
         }
-        
-        for (auto &series : data.features) {
-            series.push_back(series.back());
-        }
-        if (!data.row_metadata.empty()) {
-            data.row_metadata.push_back(data.row_metadata.back());
-        }
 
-        service->build_index(data.features, data.row_metadata, window_size);
+        service->build_index(data.features, data.row_metadata, window_size, std::string(instrument));
         return 0;
+    } catch (const std::invalid_argument& e) {
+        std::cerr << "C-API Invalid Argument during build_index: " << e.what() << std::endl;
+        return -1;
     } catch (const std::exception& e) {
         std::cerr << "C-API Exception during build_index: " << e.what() << std::endl;
         return -3;
@@ -67,24 +85,47 @@ int fin_search_service_load_index(FinSearchServiceHandle handle, const char* ind
     }
 }
 
-CSearchResult* fin_search_service_search(
+CSearchResult* fin_search_service_search_excluding(
     FinSearchServiceHandle handle,
     const float** query_series,
     size_t num_features,
     size_t window_size,
     int k_neighbors,
+    const char* exclude_instrument,
+    const char* exclude_start_date,
+    const char* exclude_end_date,
     size_t* out_count
 ) {
+    if (out_count) {
+        *out_count = 0;
+    }
     if (!handle || !query_series || !out_count) return nullptr;
+    if (num_features == 0 || window_size == 0 || k_neighbors <= 0) return nullptr;
+
     try {
         FinSearchService* service = static_cast<FinSearchService*>(handle);
-        
+
         std::vector<std::vector<float>> cpp_query_series(num_features);
         for (size_t i = 0; i < num_features; ++i) {
+            if (!query_series[i]) {
+                return nullptr;
+            }
             cpp_query_series[i].assign(query_series[i], query_series[i] + window_size);
         }
 
-        auto results = service->search(cpp_query_series, k_neighbors, window_size);
+        QueryExclusion exclude;
+        if (exclude_instrument) {
+            exclude.instrument = exclude_instrument;
+        }
+        if (exclude_start_date) {
+            exclude.start_date = exclude_start_date;
+        }
+        if (exclude_end_date) {
+            exclude.end_date = exclude_end_date;
+        }
+
+        auto results = service->search(
+            cpp_query_series, k_neighbors, static_cast<int>(window_size), exclude);
         *out_count = results.size();
 
         if (results.empty()) {
@@ -96,7 +137,8 @@ CSearchResult* fin_search_service_search(
             c_results[i].distance = results[i].distance;
             c_results[i].confidence_score = results[i].confidence_score;
             c_results[i].index = results[i].index;
-            
+
+            c_results[i].instrument = strdup(results[i].metadata.instrument.c_str());
             c_results[i].start_date = strdup(results[i].metadata.start_date.c_str());
             c_results[i].end_date = strdup(results[i].metadata.end_date.c_str());
         }
@@ -110,9 +152,23 @@ CSearchResult* fin_search_service_search(
     }
 }
 
+CSearchResult* fin_search_service_search(
+    FinSearchServiceHandle handle,
+    const float** query_series,
+    size_t num_features,
+    size_t window_size,
+    int k_neighbors,
+    size_t* out_count
+) {
+    return fin_search_service_search_excluding(
+        handle, query_series, num_features, window_size, k_neighbors,
+        nullptr, nullptr, nullptr, out_count);
+}
+
 void fin_search_free_results(CSearchResult* results, size_t count) {
     if (!results) return;
     for (size_t i = 0; i < count; ++i) {
+        if (results[i].instrument) free((void*)results[i].instrument);
         if (results[i].start_date) free((void*)results[i].start_date);
         if (results[i].end_date) free((void*)results[i].end_date);
     }

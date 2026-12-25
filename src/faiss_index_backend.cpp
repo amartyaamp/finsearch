@@ -1,14 +1,106 @@
 #include "faiss_index_backend.h"
 #include "engine.h"
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
+
+namespace {
+
+bool is_valid_instrument(const std::string &instrument) {
+  bool has_non_space = false;
+  for (unsigned char ch : instrument) {
+    if (ch == ',' || ch == '\n' || ch == '\r') {
+      return false;
+    }
+    if (!std::isspace(ch)) {
+      has_non_space = true;
+    }
+  }
+  return has_non_space;
+}
+
+void strip_trailing_cr(std::string &s) {
+  if (!s.empty() && s.back() == '\r') {
+    s.pop_back();
+  }
+}
+
+std::string trim_copy(const std::string &s) {
+  size_t start = 0;
+  while (start < s.size() &&
+         std::isspace(static_cast<unsigned char>(s[start]))) {
+    ++start;
+  }
+  size_t end = s.size();
+  while (end > start &&
+         std::isspace(static_cast<unsigned char>(s[end - 1]))) {
+    --end;
+  }
+  return s.substr(start, end - start);
+}
+
+bool equals_ignore_case_trimmed(const std::string &a, const std::string &b) {
+  std::string ta = trim_copy(a);
+  std::string tb = trim_copy(b);
+  if (ta.size() != tb.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < ta.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(ta[i])) !=
+        std::tolower(static_cast<unsigned char>(tb[i]))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool is_self_match(const WindowMetadata &meta, const QueryExclusion &exclude) {
+  std::string ex_inst = trim_copy(exclude.instrument);
+  if (ex_inst.empty()) {
+    return false;
+  }
+  if (!equals_ignore_case_trimmed(meta.instrument, ex_inst)) {
+    return false;
+  }
+
+  std::string ex_start = trim_copy(exclude.start_date);
+  std::string ex_end = trim_copy(exclude.end_date);
+  if (ex_start.empty() && ex_end.empty()) {
+    return true;
+  }
+  if (!ex_start.empty() && !ex_end.empty()) {
+    return meta.start_date <= ex_end && meta.end_date >= ex_start;
+  }
+  if (!ex_start.empty()) {
+    return meta.end_date >= ex_start;
+  }
+  return meta.start_date <= ex_end;
+}
+
+} // namespace
 
 void FaissIndexBackend::build_index(
     const std::vector<std::vector<float>> &feature_series,
-    const std::vector<RowMetadata> &metadata, int window_size) {
+    const std::vector<RowMetadata> &metadata, int window_size,
+    const std::string &instrument) {
+  if (!is_valid_instrument(instrument)) {
+    throw std::invalid_argument(
+        "Instrument must be a non-empty string without commas or newlines");
+  }
+  if (window_size <= 0) {
+    throw std::invalid_argument("window_size must be positive");
+  }
   if (feature_series.empty())
     return;
-  const int D = window_size * feature_series.size();
+  const int D = window_size * static_cast<int>(feature_series.size());
+
+  if (index && index->d != D) {
+    throw std::invalid_argument(
+        "Index dimension mismatch when appending to existing index");
+  }
 
   // 1. Preprocessing: Extract and Normalize all index patterns
   auto patterns_to_index =
@@ -34,7 +126,7 @@ void FaissIndexBackend::build_index(
 
   for (size_t i = 0; i < patterns_to_index.size(); ++i) {
     const auto &pattern = patterns_to_index[i];
-    if (pattern.size() != D)
+    if (pattern.size() != static_cast<size_t>(D))
       continue;
     all_data.insert(all_data.end(), pattern.begin(), pattern.end());
 
@@ -43,6 +135,7 @@ void FaissIndexBackend::build_index(
     // `i + window_size - 1`
     if (i + window_size - 1 < metadata.size()) {
       WindowMetadata win_meta;
+      win_meta.instrument = instrument;
       win_meta.start_date = metadata[i].timestamp;
       win_meta.end_date = metadata[i + window_size - 1].timestamp;
       metadata_store.push_back(win_meta);
@@ -53,7 +146,7 @@ void FaissIndexBackend::build_index(
   index->add(all_data.size() / D, all_data.data());
 
   // Handle case where we skipped patterns
-  if (metadata_store.size() != index->ntotal) {
+  if (metadata_store.size() != static_cast<size_t>(index->ntotal)) {
     std::cerr << "Warning: Metadata count (" << metadata_store.size()
               << ") does not match index count (" << index->ntotal << ")."
               << std::endl;
@@ -74,12 +167,14 @@ void FaissIndexBackend::save_index(const std::string &index_path) {
     std::cout << "Successfully saved FAISS index to " << index_path
               << std::endl;
 
-    // Save metadata
+    // Save v2 metadata
     std::string meta_path = index_path + ".meta";
     std::ofstream meta_file(meta_path);
     if (meta_file.is_open()) {
+      meta_file << "v2\n";
       for (const auto &meta : metadata_store) {
-        meta_file << meta.start_date << "," << meta.end_date << "\n";
+        meta_file << meta.instrument << "," << meta.start_date << ","
+                  << meta.end_date << "\n";
       }
       std::cout << "Successfully saved metadata to " << meta_path << std::endl;
     } else {
@@ -95,6 +190,14 @@ void FaissIndexBackend::save_index(const std::string &index_path) {
 void FaissIndexBackend::load_index(const std::string &index_path,
                                    int window_size) {
   try {
+    if (window_size <= 0) {
+      std::cerr << "Error: Invalid window size (" << window_size << ")."
+                << std::endl;
+      index.reset();
+      metadata_store.clear();
+      return;
+    }
+
     faiss::Index *raw_index = faiss::read_index(index_path.c_str());
 
     if (raw_index->d % window_size != 0) {
@@ -102,6 +205,8 @@ void FaissIndexBackend::load_index(const std::string &index_path,
                 << ") is not a multiple of window size (" << window_size << ")."
                 << std::endl;
       delete raw_index;
+      index.reset();
+      metadata_store.clear();
       return;
     }
 
@@ -111,6 +216,8 @@ void FaissIndexBackend::load_index(const std::string &index_path,
     if (!typed_index) {
       std::cerr << "Error: Loaded index is not an IndexFlatL2." << std::endl;
       delete raw_index;
+      index.reset();
+      metadata_store.clear();
       return;
     }
 
@@ -119,54 +226,121 @@ void FaissIndexBackend::load_index(const std::string &index_path,
     std::cout << "Successfully loaded FAISS index with " << index->ntotal
               << " vectors." << std::endl;
 
-    // Load metadata
+    // Load v2 metadata
     metadata_store.clear();
     std::string meta_path = index_path + ".meta";
     std::ifstream meta_file(meta_path);
-    if (meta_file.is_open()) {
-      std::string line;
-      while (std::getline(meta_file, line)) {
-        size_t comma_pos = line.find(',');
-        if (comma_pos != std::string::npos) {
-          WindowMetadata meta;
-          meta.start_date = line.substr(0, comma_pos);
-          meta.end_date = line.substr(comma_pos + 1);
-          metadata_store.push_back(meta);
-        }
-      }
-      std::cout << "Successfully loaded " << metadata_store.size()
-                << " metadata entries." << std::endl;
-
-      if (metadata_store.size() != index->ntotal) {
-        std::cerr << "Warning: Loaded metadata count (" << metadata_store.size()
-                  << ") does not match index count (" << index->ntotal << ")."
-                  << std::endl;
-      }
-
-    } else {
-      std::cerr << "Warning: Could not open metadata file for reading: "
-                << meta_path << std::endl;
+    if (!meta_file.is_open()) {
+      std::cerr << "Error: Index metadata is missing v2 header; rebuild the "
+                   "index with pre_index.py."
+                << std::endl;
+      index.reset();
+      metadata_store.clear();
+      return;
     }
+
+    std::string header_line;
+    if (!std::getline(meta_file, header_line)) {
+      std::cerr << "Error: Index metadata is missing v2 header; rebuild the "
+                   "index with pre_index.py."
+                << std::endl;
+      index.reset();
+      metadata_store.clear();
+      return;
+    }
+    strip_trailing_cr(header_line);
+    if (header_line != "v2") {
+      std::cerr << "Error: Index metadata is missing v2 header; rebuild the "
+                   "index with pre_index.py."
+                << std::endl;
+      index.reset();
+      metadata_store.clear();
+      return;
+    }
+
+    std::string line;
+    while (std::getline(meta_file, line)) {
+      strip_trailing_cr(line);
+      if (line.empty()) {
+        continue;
+      }
+      size_t first_comma = line.find(',');
+      size_t second_comma = (first_comma != std::string::npos)
+                                ? line.find(',', first_comma + 1)
+                                : std::string::npos;
+      if (first_comma == std::string::npos ||
+          second_comma == std::string::npos ||
+          line.find(',', second_comma + 1) != std::string::npos) {
+        std::cerr << "Error: Malformed v2 metadata line in " << meta_path
+                  << "; rebuild the index with pre_index.py." << std::endl;
+        index.reset();
+        metadata_store.clear();
+        return;
+      }
+      WindowMetadata meta;
+      meta.instrument = line.substr(0, first_comma);
+      meta.start_date =
+          line.substr(first_comma + 1, second_comma - first_comma - 1);
+      meta.end_date = line.substr(second_comma + 1);
+      metadata_store.push_back(meta);
+    }
+
+    if (metadata_store.size() != static_cast<size_t>(index->ntotal)) {
+      std::cerr << "Error: Loaded metadata count (" << metadata_store.size()
+                << ") does not match index count (" << index->ntotal
+                << "); rebuild the index with pre_index.py." << std::endl;
+      index.reset();
+      metadata_store.clear();
+      return;
+    }
+
+    std::cout << "Successfully loaded " << metadata_store.size()
+              << " metadata entries." << std::endl;
 
   } catch (const faiss::FaissException &ex) {
     std::cerr << "Error loading FAISS index: " << ex.what() << std::endl;
+    index.reset();
+    metadata_store.clear();
   }
 }
 
 std::vector<SearchResult> FaissIndexBackend::search(
     const std::vector<std::vector<float>> &raw_query_series, int k_neighbors,
     int window_size) {
-  if (raw_query_series.empty())
+  return search(raw_query_series, k_neighbors, window_size, QueryExclusion{});
+}
+
+std::vector<SearchResult> FaissIndexBackend::search(
+    const std::vector<std::vector<float>> &raw_query_series, int k_neighbors,
+    int window_size, const QueryExclusion &exclude) {
+  if (raw_query_series.empty() || window_size <= 0 || k_neighbors <= 0)
     return {};
-  const int D = window_size * raw_query_series.size();
 
   std::vector<SearchResult> results;
 
-  if (!index || index->ntotal == 0 ||
-      raw_query_series[0].size() != window_size) {
-    std::cerr << "Error: Invalid index or query pattern size." << std::endl;
+  if (!index || index->ntotal == 0) {
+    std::cerr << "Error: Invalid or empty index." << std::endl;
     return results;
   }
+
+  for (const auto &series : raw_query_series) {
+    if (series.size() != static_cast<size_t>(window_size)) {
+      std::cerr << "Error: Query feature length (" << series.size()
+                << ") does not match window_size (" << window_size << ")."
+                << std::endl;
+      return results;
+    }
+  }
+
+  const size_t expected_dim =
+      static_cast<size_t>(window_size) * raw_query_series.size();
+  if (expected_dim != static_cast<size_t>(index->d)) {
+    std::cerr << "Error: Query dimension (" << expected_dim
+              << ") does not match index dimension (" << index->d << ")."
+              << std::endl;
+    return results;
+  }
+  const int D = static_cast<int>(expected_dim);
 
   // 1. Preprocessing: Normalize the raw query pattern
   std::vector<float> query_pattern;
@@ -177,26 +351,86 @@ std::vector<SearchResult> FaissIndexBackend::search(
                          norm_window.end());
   }
 
-  // 2. Search Preparation
-  int k = std::min((int)index->ntotal, k_neighbors);
-  std::vector<long> I(k); // faiss::idx_t is typically long
-  std::vector<float> D_dist(k);
+  // 2. Search Preparation & Adaptive Over-Fetch
+  const faiss::idx_t ntotal = index->ntotal;
+  const faiss::idx_t max_faiss_k = std::min<faiss::idx_t>(
+      ntotal, static_cast<faiss::idx_t>(std::numeric_limits<int>::max()));
+  const bool has_exclusion = !trim_copy(exclude.instrument).empty();
 
-  // 3. Search
-  index->search(1, query_pattern.data(), k, D_dist.data(), I.data());
+  if (!has_exclusion) {
+    int k = static_cast<int>(
+        std::min<faiss::idx_t>(max_faiss_k, static_cast<faiss::idx_t>(k_neighbors)));
+    std::vector<faiss::idx_t> I(k);
+    std::vector<float> D_dist(k);
 
-  // 4. Package Results
-  for (int i = 0; i < k; ++i) {
-    SearchResult res;
-    res.distance = D_dist[i];
-    res.confidence_score = compute_confidence_score(D_dist[i], (float)D);
-    res.index = I[i];
-    if (res.index >= 0 && res.index < metadata_store.size()) {
-      res.metadata = metadata_store[res.index];
-    } else {
-      res.metadata = {"UNKNOWN", "UNKNOWN"};
+    index->search(1, query_pattern.data(), k, D_dist.data(), I.data());
+
+    for (int i = 0; i < k; ++i) {
+      if (I[i] < 0) {
+        continue;
+      }
+      SearchResult res;
+      res.distance = D_dist[i];
+      res.confidence_score = compute_confidence_score(D_dist[i], (float)D);
+      res.index = static_cast<long>(I[i]);
+      if (static_cast<size_t>(I[i]) < metadata_store.size()) {
+        res.metadata = metadata_store[static_cast<size_t>(I[i])];
+      } else {
+        res.metadata = {"UNKNOWN", "UNKNOWN", "UNKNOWN"};
+      }
+      results.push_back(res);
     }
-    results.push_back(res);
+    return results;
+  }
+
+  faiss::idx_t fetch_k = std::min<faiss::idx_t>(
+      max_faiss_k,
+      static_cast<faiss::idx_t>(k_neighbors) +
+          2LL * static_cast<faiss::idx_t>(window_size) + 32LL);
+
+  while (fetch_k > 0) {
+    int query_k = static_cast<int>(fetch_k);
+    std::vector<faiss::idx_t> I(query_k);
+    std::vector<float> D_dist(query_k);
+
+    index->search(1, query_pattern.data(), query_k, D_dist.data(), I.data());
+
+    results.clear();
+    results.reserve(static_cast<size_t>(k_neighbors));
+
+    for (int i = 0; i < query_k; ++i) {
+      if (I[i] < 0) {
+        continue;
+      }
+      WindowMetadata meta;
+      if (static_cast<size_t>(I[i]) < metadata_store.size()) {
+        meta = metadata_store[static_cast<size_t>(I[i])];
+      } else {
+        meta = {"UNKNOWN", "UNKNOWN", "UNKNOWN"};
+      }
+
+      if (is_self_match(meta, exclude)) {
+        continue;
+      }
+
+      SearchResult res;
+      res.distance = D_dist[i];
+      res.confidence_score = compute_confidence_score(D_dist[i], (float)D);
+      res.index = static_cast<long>(I[i]);
+      res.metadata = std::move(meta);
+      results.push_back(std::move(res));
+
+      if (results.size() == static_cast<size_t>(k_neighbors)) {
+        break;
+      }
+    }
+
+    if (results.size() == static_cast<size_t>(k_neighbors) ||
+        fetch_k >= max_faiss_k) {
+      break;
+    }
+
+    fetch_k = (fetch_k > max_faiss_k / 2) ? max_faiss_k : fetch_k * 2;
   }
 
   return results;

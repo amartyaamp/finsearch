@@ -1,34 +1,56 @@
 #include "csv_parser.h"
 #include "faiss_index_backend.h"
+#include <cctype>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 const int WINDOW_SIZE = 60;
 const int K_NEIGHBORS = 5;
 
+bool is_valid_cli_instrument(const std::string &instrument) {
+  bool has_non_space = false;
+  for (unsigned char ch : instrument) {
+    if (ch == ',' || ch == '\n' || ch == '\r') {
+      return false;
+    }
+    if (!std::isspace(ch)) {
+      has_non_space = true;
+    }
+  }
+  return has_non_space;
+}
+
 void print_usage(const char *prog_name) {
   std::cout << "Usage: " << prog_name << " <command> [arguments]\n";
   std::cout << "Commands:\n";
-  std::cout << "  index  <history_csv_path> <output_index_path>\n";
+  std::cout << "  index  <history_csv_path> <output_index_path> <instrument>\n";
   std::cout << "         Example: " << prog_name
-            << " index /app/data/nifty_50.csv my_nifty.index\n";
+            << " index /app/data/nifty_50.csv my_nifty.index ^NSEI\n";
   std::cout << "  search <input_index_path> <query_csv_path>\n";
   std::cout << "         Example: " << prog_name
             << " search my_nifty.index /app/data/sample_queries.csv\n";
 }
 
 int handle_index_command(int argc, char *argv[]) {
-  if (argc < 4) {
-    std::cerr << "Error: 'index' command requires history_csv_path and "
-                 "output_index_path.\n";
+  if (argc < 5) {
+    std::cerr << "Error: 'index' command requires history_csv_path, "
+                 "output_index_path, and instrument.\n";
     print_usage(argv[0]);
     return 1;
   }
 
   std::string history_csv = argv[2];
   std::string output_index = argv[3];
+  std::string instrument = argv[4];
+
+  if (!is_valid_cli_instrument(instrument)) {
+    std::cerr << "Error: Instrument must be a non-empty string without commas "
+                 "or newlines.\n";
+    return 1;
+  }
 
   std::cout << "[1] Loading Historical Data from: " << history_csv << std::endl;
   auto data = load_csv_data(history_csv);
@@ -41,18 +63,15 @@ int handle_index_command(int argc, char *argv[]) {
     return 1;
   }
 
-  // Duplicate the last row so the engine indexes the last window (legacy
-  // behaviour preservation).
-  for (auto &series : data.features) {
-    series.push_back(series.back());
-  }
-  if (!history_metadata.empty()) {
-    history_metadata.push_back(history_metadata.back());
-  }
-
   std::cout << "[2] Creating FAISS Index..." << std::endl;
   FaissIndexBackend backend;
-  backend.build_index(data.features, history_metadata, WINDOW_SIZE);
+  try {
+    backend.build_index(data.features, history_metadata, WINDOW_SIZE,
+                        instrument);
+  } catch (const std::invalid_argument &e) {
+    std::cerr << "Error: " << e.what() << std::endl;
+    return 1;
+  }
 
   std::cout << "[3] Saving FAISS Index to: " << output_index << std::endl;
   backend.save_index(output_index);
@@ -115,6 +134,7 @@ int handle_search_command(int argc, char *argv[]) {
     std::cout << std::fixed << std::setprecision(2);
     for (size_t i = 0; i < results.size(); i++) {
       std::cout << "Rank " << i + 1
+                << " | Instrument: " << results[i].metadata.instrument
                 << " | Confidence: " << results[i].confidence_score << "%"
                 << " | Distance: " << results[i].distance
                 << " | Index: " << results[i].index

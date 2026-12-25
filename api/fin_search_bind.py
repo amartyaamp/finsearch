@@ -2,6 +2,7 @@ import ctypes
 from ctypes import c_void_p, c_int, c_float, c_size_t, POINTER, c_char_p, Structure
 import os
 import sys
+from typing import Optional
 
 # Define the C struct for mapping
 class CSearchResult(Structure):
@@ -9,6 +10,7 @@ class CSearchResult(Structure):
         ("distance", c_float),
         ("confidence_score", c_float),
         ("index", ctypes.c_long),
+        ("instrument", c_char_p),
         ("start_date", c_char_p),
         ("end_date", c_char_p)
     ]
@@ -46,7 +48,7 @@ class FinSearchCore:
         
         self.lib.fin_search_service_destroy.argtypes = [c_void_p]
         
-        self.lib.fin_search_service_build_index_from_csv.argtypes = [c_void_p, c_char_p, c_int]
+        self.lib.fin_search_service_build_index_from_csv.argtypes = [c_void_p, c_char_p, c_char_p, c_int]
         self.lib.fin_search_service_build_index_from_csv.restype = c_int
 
         self.lib.fin_search_service_save_index.argtypes = [c_void_p, c_char_p]
@@ -65,15 +67,37 @@ class FinSearchCore:
         ]
         self.lib.fin_search_service_search.restype = POINTER(CSearchResult)
 
+        self.lib.fin_search_service_search_excluding.argtypes = [
+            c_void_p,
+            POINTER(POINTER(c_float)),
+            c_size_t,
+            c_size_t,
+            c_int,
+            c_char_p,
+            c_char_p,
+            c_char_p,
+            POINTER(c_size_t),
+        ]
+        self.lib.fin_search_service_search_excluding.restype = POINTER(CSearchResult)
+
         self.lib.fin_search_free_results.argtypes = [POINTER(CSearchResult), c_size_t]
 
     def __del__(self):
         if hasattr(self, 'handle') and self.handle:
             self.lib.fin_search_service_destroy(self.handle)
 
-    def build_index_from_csv(self, csv_file_path: str, window_size: int) -> int:
+    def build_index_from_csv(self, csv_file_path: str, instrument: str, window_size: int) -> int:
+        if (
+            not isinstance(instrument, str)
+            or not instrument.strip()
+            or any(ch in instrument for ch in (",", "\n", "\r"))
+        ):
+            raise ValueError("instrument must be a non-empty string without commas or newlines")
         return self.lib.fin_search_service_build_index_from_csv(
-            self.handle, csv_file_path.encode('utf-8'), window_size
+            self.handle,
+            csv_file_path.encode('utf-8'),
+            instrument.encode('utf-8'),
+            window_size,
         )
 
     def save_index(self, index_path: str) -> int:
@@ -86,7 +110,15 @@ class FinSearchCore:
             self.handle, index_path.encode('utf-8'), window_size
         )
 
-    def search(self, query_features: list[list[float]], k_neighbors: int, window_size: int):
+    def search(
+        self,
+        query_features: list[list[float]],
+        k_neighbors: int,
+        window_size: int,
+        exclude_instrument: Optional[str] = None,
+        exclude_start_date: Optional[str] = None,
+        exclude_end_date: Optional[str] = None,
+    ) -> list[dict]:
         num_features = len(query_features)
         
         # Convert python lists to C arrays of pointers
@@ -102,10 +134,43 @@ class FinSearchCore:
             float_ptr_array[i] = ctypes.cast(c_arrays[i], POINTER(c_float))
 
         out_count = c_size_t(0)
-        
-        res_ptr = self.lib.fin_search_service_search(
-            self.handle, float_ptr_array, num_features, window_size, k_neighbors, ctypes.byref(out_count)
+
+        cleaned_exclude_inst = (
+            exclude_instrument.strip()
+            if isinstance(exclude_instrument, str)
+            else ""
         )
+        if cleaned_exclude_inst:
+            exc_start = (
+                exclude_start_date.strip().encode("utf-8")
+                if isinstance(exclude_start_date, str) and exclude_start_date.strip()
+                else None
+            )
+            exc_end = (
+                exclude_end_date.strip().encode("utf-8")
+                if isinstance(exclude_end_date, str) and exclude_end_date.strip()
+                else None
+            )
+            res_ptr = self.lib.fin_search_service_search_excluding(
+                self.handle,
+                float_ptr_array,
+                num_features,
+                window_size,
+                k_neighbors,
+                cleaned_exclude_inst.encode("utf-8"),
+                exc_start,
+                exc_end,
+                ctypes.byref(out_count),
+            )
+        else:
+            res_ptr = self.lib.fin_search_service_search(
+                self.handle,
+                float_ptr_array,
+                num_features,
+                window_size,
+                k_neighbors,
+                ctypes.byref(out_count),
+            )
 
         n_results = out_count.value
         results = []
@@ -116,6 +181,7 @@ class FinSearchCore:
                     "distance": c_res.distance,
                     "confidence_score": c_res.confidence_score,
                     "index": c_res.index,
+                    "instrument": c_res.instrument.decode('utf-8') if c_res.instrument else "",
                     "start_date": c_res.start_date.decode('utf-8') if c_res.start_date else "",
                     "end_date": c_res.end_date.decode('utf-8') if c_res.end_date else ""
                 })

@@ -9,21 +9,146 @@ export const DEFAULT_K_NEIGHBORS = 5;
 export const DEFAULT_OUTCOME_DAYS = 20;
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE ?? '/api/backend';
 
-/** Popular NSE / BSE / US symbols shown in the quick-pick dropdown */
-export const POPULAR_SYMBOLS = [
-  { label: 'Nifty 50', value: '^NSEI' },
-  { label: 'Bank Nifty', value: '^NSEBANK' },
-  { label: 'Reliance', value: 'RELIANCE.NS' },
-  { label: 'HDFC Bank', value: 'HDFCBANK.NS' },
-  { label: 'Infosys', value: 'INFY.NS' },
-  { label: 'TCS', value: 'TCS.NS' },
-  { label: 'Tata Motors', value: 'TATAMOTORS.NS' },
-  { label: 'ICICI Bank', value: 'ICICIBANK.NS' },
-  { label: 'Apple', value: 'AAPL' },
-  { label: 'Tesla', value: 'TSLA' },
-  { label: 'S&P 500', value: 'SPY' },
-  { label: 'Nasdaq 100', value: 'QQQ' },
+export interface SymbolOption {
+  symbol: string;
+  name: string;
+  exchange: string;
+  type?: string;
+}
+
+/** Curated Indian (NSE/BSE) & global catalog for instant 0ms type-ahead */
+export const SYMBOL_CATALOG: readonly SymbolOption[] = [
+  // Indian Indices
+  { symbol: '^NSEI', name: 'Nifty 50 Index', exchange: 'NSE INDEX', type: 'INDEX' },
+  { symbol: '^NSEBANK', name: 'Bank Nifty Index', exchange: 'NSE INDEX', type: 'INDEX' },
+  { symbol: '^BSESN', name: 'BSE Sensex', exchange: 'BSE INDEX', type: 'INDEX' },
+  { symbol: '^CNXIT', name: 'Nifty IT Index', exchange: 'NSE INDEX', type: 'INDEX' },
+  { symbol: '^NSEMDCP50', name: 'Nifty Midcap 50', exchange: 'NSE INDEX', type: 'INDEX' },
+  // Nifty 50 Constituents & Popular NSE Stocks
+  { symbol: 'RELIANCE.NS', name: 'Reliance Industries', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'HDFCBANK.NS', name: 'HDFC Bank', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ICICIBANK.NS', name: 'ICICI Bank', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TCS.NS', name: 'Tata Consultancy Services (TCS)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'INFY.NS', name: 'Infosys', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'SBIN.NS', name: 'State Bank of India (SBI)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'BHARTIARTL.NS', name: 'Bharti Airtel', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ITC.NS', name: 'ITC Limited', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'LT.NS', name: 'Larsen & Toubro (L&T)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'KOTAKBANK.NS', name: 'Kotak Mahindra Bank', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'AXISBANK.NS', name: 'Axis Bank', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'BAJFINANCE.NS', name: 'Bajaj Finance', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'BAJAJFINSV.NS', name: 'Bajaj Finserv', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'HINDUNILVR.NS', name: 'Hindustan Unilever (HUL)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'MARUTI.NS', name: 'Maruti Suzuki', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'M&M.NS', name: 'Mahindra & Mahindra', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'BAJAJ-AUTO.NS', name: 'Bajaj Auto', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'EICHERMOT.NS', name: 'Eicher Motors', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TATASTEEL.NS', name: 'Tata Steel', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TMPV.NS', name: 'Tata Motors Passenger Vehicles', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TATACONSUM.NS', name: 'Tata Consumer Products', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TATAPOWER.NS', name: 'Tata Power', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'SUNPHARMA.NS', name: 'Sun Pharmaceutical', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TITAN.NS', name: 'Titan Company', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'WIPRO.NS', name: 'Wipro', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'HCLTECH.NS', name: 'HCL Technologies', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TECHM.NS', name: 'Tech Mahindra', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'NTPC.NS', name: 'NTPC Limited', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'POWERGRID.NS', name: 'Power Grid Corp', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ONGC.NS', name: 'Oil & Natural Gas Corp (ONGC)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'COALINDIA.NS', name: 'Coal India', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ADANIENT.NS', name: 'Adani Enterprises', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ADANIPORTS.NS', name: 'Adani Ports & SEZ', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ASIANPAINT.NS', name: 'Asian Paints', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ULTRACEMCO.NS', name: 'UltraTech Cement', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'JSWSTEEL.NS', name: 'JSW Steel', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'HINDALCO.NS', name: 'Hindalco Industries', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'GRASIM.NS', name: 'Grasim Industries', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'DRREDDY.NS', name: "Dr. Reddy's Laboratories", exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'CIPLA.NS', name: 'Cipla', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'APOLLOHOSP.NS', name: 'Apollo Hospitals', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'MAXHEALTH.NS', name: 'Max Healthcare', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'DIVISLAB.NS', name: "Divi's Laboratories", exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'NESTLEIND.NS', name: 'Nestle India', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'BRITANNIA.NS', name: 'Britannia Industries', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'INDUSINDBK.NS', name: 'IndusInd Bank', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'HDFCLIFE.NS', name: 'HDFC Life Insurance', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'SBILIFE.NS', name: 'SBI Life Insurance', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'SHRIRAMFIN.NS', name: 'Shriram Finance', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'INDIGO.NS', name: 'InterGlobe Aviation (IndiGo)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TRENT.NS', name: 'Trent', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'BEL.NS', name: 'Bharat Electronics (BEL)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'BSE.NS', name: 'BSE Ltd.', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'HAL.NS', name: 'Hindustan Aeronautics (HAL)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'IRCTC.NS', name: 'IRCTC', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'JIOFIN.NS', name: 'Jio Financial Services', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ETERNAL.NS', name: 'Eternal (formerly Zomato)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'DMART.NS', name: 'Avenue Supermarts (DMart)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'PIDILITIND.NS', name: 'Pidilite Industries', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'DLF.NS', name: 'DLF Limited', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'VEDL.NS', name: 'Vedanta', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'SUZLON.NS', name: 'Suzlon Energy', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'MAZDOCK.NS', name: 'Mazagon Dock Shipbuilders', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'CDSL.NS', name: 'Central Depository Services (CDSL)', exchange: 'NSE', type: 'EQUITY' },
+  // Global Benchmarks
+  { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', type: 'EQUITY' },
+  { symbol: 'NVDA', name: 'NVIDIA Corp.', exchange: 'NASDAQ', type: 'EQUITY' },
+  { symbol: 'TSLA', name: 'Tesla Inc.', exchange: 'NASDAQ', type: 'EQUITY' },
+  { symbol: 'SPY', name: 'S&P 500 ETF', exchange: 'NYSE', type: 'ETF' },
+  { symbol: 'QQQ', name: 'Nasdaq 100 ETF', exchange: 'NASDAQ', type: 'ETF' },
 ] as const;
+
+/** One-click sample chips shown beneath the search bar */
+export const QUICK_TRY_SYMBOLS: readonly SymbolOption[] = [
+  { symbol: '^NSEI', name: 'Nifty 50', exchange: 'NSE INDEX' },
+  { symbol: '^NSEBANK', name: 'Bank Nifty', exchange: 'NSE INDEX' },
+  { symbol: 'RELIANCE.NS', name: 'Reliance', exchange: 'NSE' },
+  { symbol: 'HDFCBANK.NS', name: 'HDFC Bank', exchange: 'NSE' },
+  { symbol: 'TCS.NS', name: 'TCS', exchange: 'NSE' },
+  { symbol: 'HAL.NS', name: 'HAL', exchange: 'NSE' },
+] as const;
+
+/** Popular NSE / BSE / US symbols shown when input is empty */
+export const POPULAR_SYMBOLS = SYMBOL_CATALOG.slice(0, 12);
+
+const INSTRUMENT_NAME_MAP: Record<string, string> = {
+  ...Object.fromEntries(SYMBOL_CATALOG.map((item) => [item.symbol, item.name])),
+  '^NSEI': 'Nifty 50',
+  '^NSEBANK': 'Bank Nifty',
+  '^BSESN': 'BSE Sensex',
+  '^CNXIT': 'Nifty IT',
+  '^NSEMDCP50': 'Nifty Midcap 50',
+};
+
+/**
+ * Returns a human-friendly display name for raw Yahoo Finance symbols
+ * (e.g., "^NSEBANK" -> "Bank Nifty", "^NSEI" -> "Nifty 50").
+ */
+export function getInstrumentDisplayName(symbol: string): string {
+  const upper = symbol.trim().toUpperCase();
+  if (INSTRUMENT_NAME_MAP[upper]) {
+    return INSTRUMENT_NAME_MAP[upper];
+  }
+  if (upper.endsWith('.NS')) {
+    return upper.slice(0, -3);
+  }
+  if (upper.endsWith('.BO')) {
+    return upper.slice(0, -3);
+  }
+  return upper;
+}
+
+/**
+ * Formats an instrument as "Bank Nifty (^NSEBANK)" when a friendly name exists,
+ * or returns the raw ticker if already human-readable.
+ */
+export function formatInstrumentWithTicker(symbol: string): string {
+  const upper = symbol.trim().toUpperCase();
+  const friendly = getInstrumentDisplayName(upper);
+  if (friendly.toUpperCase() === upper) {
+    return upper;
+  }
+  return `${friendly} (${upper})`;
+}
 
 /** Theme colour tokens */
 export const THEME = {

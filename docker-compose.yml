@@ -1,20 +1,23 @@
-version: '3.8'
-
 services:
   backend:
-    build: 
+    build:
       context: .
       dockerfile: Dockerfile
     container_name: finsearch_api
     ports:
       - "8000:8000"
-    command: bash -c "uvicorn api.main:app --host 0.0.0.0 --port $${PORT:-8000}"
-    volumes:
-      # Optional: Mount a local data directory so indexes persist between restarts
-      - ./data:/app/data
-      - ./indexes:/app/indexes
+    command: sh -c "uvicorn api.main:app --host 0.0.0.0 --port $${PORT:-8000}"
     environment:
       - PYTHONUNBUFFERED=1
+      - FIN_INDEX_PATH=/app/nifty.faiss
+      - FINSEARCH_SHOWCASE_API_KEY=${FINSEARCH_SHOWCASE_API_KEY:-local-dev-showcase-key}
+      - FINSEARCH_ADMIN_KEY=${FINSEARCH_ADMIN_KEY:-local-dev-admin-key}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   frontend:
     build:
@@ -24,7 +27,8 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     environment:
-      # Next.js will use this internally to route /api/backend proxy requests
       - API_URL=http://backend:8000
+      - FINSEARCH_SHOWCASE_API_KEY=${FINSEARCH_SHOWCASE_API_KEY:-local-dev-showcase-key}

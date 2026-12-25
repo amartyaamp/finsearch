@@ -1,4 +1,5 @@
 #include "csv_data_source.h"
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -53,7 +54,14 @@ TimeSeriesData CsvDataSource::load() {
     std::vector<float> parsed(config_.feature_col_indices.size());
     for (size_t fi = 0; fi < config_.feature_col_indices.size(); ++fi) {
       try {
-        parsed[fi] = std::stof(row[config_.feature_col_indices[fi]]);
+        float val = std::stof(row[config_.feature_col_indices[fi]]);
+        if (!std::isfinite(val)) {
+          std::cerr << "Warning: Non-finite feature value at line: " << line
+                    << std::endl;
+          row_ok = false;
+          break;
+        }
+        parsed[fi] = val;
       } catch (...) {
         std::cerr << "Warning: Failed to parse feature at line: " << line
                   << std::endl;

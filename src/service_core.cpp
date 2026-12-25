@@ -11,9 +11,10 @@ FinSearchService::~FinSearchService() = default;
 
 void FinSearchService::build_index(const std::vector<std::vector<float>> &feature_series,
                                    const std::vector<RowMetadata> &metadata,
-                                   int window_size) {
+                                   int window_size,
+                                   const std::string &instrument) {
     std::unique_lock<std::shared_mutex> lock(rw_mutex);
-    backend->build_index(feature_series, metadata, window_size);
+    backend->build_index(feature_series, metadata, window_size, instrument);
 }
 
 void FinSearchService::save_index(const std::string &index_path) {
@@ -31,6 +32,13 @@ FinSearchService::search(const std::vector<std::vector<float>> &query_series, in
                          int window_size) {
     std::shared_lock<std::shared_mutex> lock(rw_mutex);
     return backend->search(query_series, k_neighbors, window_size);
+}
+
+std::vector<SearchResult>
+FinSearchService::search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
+                         int window_size, const QueryExclusion &exclude) {
+    std::shared_lock<std::shared_mutex> lock(rw_mutex);
+    return backend->search(query_series, k_neighbors, window_size, exclude);
 }
 
 size_t FinSearchService::get_total_vectors() const {

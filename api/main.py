@@ -1,168 +1,676 @@
-from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel, Field, model_validator
-from typing import List, Optional
+import math
 import os
 import sys
+import threading
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 import pandas as pd
-import yfinance as yf# Insert current directory into path so it can import fin_search_bind directly
+from pydantic import BaseModel, Field, field_validator, model_validator
+import yfinance as yf
+
+# Insert current directory into path so local modules import directly
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from auth import auth_service, require_admin_key, require_api_key, require_autocomplete_key
 from fin_search_bind import FinSearchCore
+from price_store import (
+    CsvPriceStore,
+    PriceStore,
+    assemble_matches,
+    load_bars_from_ohlcv_csv,
+    validate_canonical_ohlcv_csv,
+    validate_index_csv,
+)
 
 app = FastAPI(title="FinSearch API", description="Time Series Pattern Matcher Service")
 
+
+def _sanitize_non_finite(obj: Any) -> Any:
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else str(obj)
+    if isinstance(obj, dict):
+        return {k: _sanitize_non_finite(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_non_finite(v) for v in obj]
+    return obj
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    safe_errors = jsonable_encoder(_sanitize_non_finite(exc.errors()))
+    return JSONResponse(status_code=422, content={"detail": safe_errors})
+
 try:
-    core = FinSearchCore()
+    core: Optional[FinSearchCore] = FinSearchCore()
 except Exception as e:
     core = None
     print(f"Warning: Failed to load libfin_search_core: {e}")
 
-# ── Auto-load index on startup ────────────────────────────────────────────────
-# If FIN_INDEX_PATH env var is set, or the default /app/nifty.faiss exists,
-# load the pre-built FAISS index so searches work without a separate POST /index.
-_DEFAULT_INDEX_PATHS = [
-    os.environ.get("FIN_INDEX_PATH", ""),
-    "/app/nifty.faiss",
-    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nifty.faiss"),
-]
+price_store: PriceStore = CsvPriceStore()
+price_store_ready: bool = False
+index_loaded: bool = False
+vector_count: int = 0
+active_window_size: int = 60
+active_feature_count: int = 2
 
-if core:
-    for _idx_path in _DEFAULT_INDEX_PATHS:
-        if _idx_path and os.path.exists(_idx_path):
-            _ret = core.load_index(_idx_path, 60)
-            if _ret == 0:
-                print(f"[FinSearch] Auto-loaded index from: {_idx_path}")
+
+def _count_meta_vectors(meta_path: str) -> int:
+    if not os.path.exists(meta_path):
+        return 0
+    try:
+        with open(meta_path, "r", encoding="utf-8") as handle:
+            lines = [line.strip() for line in handle]
+        if not lines or lines[0] != "v2":
+            return 0
+        return sum(1 for line in lines[1:] if line)
+    except OSError:
+        return 0
+
+
+def _resolve_index_candidates() -> List[str]:
+    env_path = os.environ.get("FIN_INDEX_PATH", "").strip()
+    if env_path:
+        return [env_path]
+    return [
+        "/app/nifty.faiss",
+        os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nifty.faiss"
+        ),
+    ]
+
+
+def load_startup_index() -> None:
+    global price_store, price_store_ready, index_loaded, vector_count, active_window_size, active_feature_count
+    price_store = CsvPriceStore()
+    price_store_ready = False
+    index_loaded = False
+    vector_count = 0
+    active_window_size = 60
+    active_feature_count = 2
+
+    if not core:
+        return
+
+    for idx_path in _resolve_index_candidates():
+        if idx_path and os.path.exists(idx_path):
+            ret = core.load_index(idx_path, 60)
+            if ret == 0:
+                index_loaded = True
+                vector_count = _count_meta_vectors(f"{idx_path}.meta")
+                prices_path = f"{idx_path}.prices.csv"
+                if os.path.exists(prices_path):
+                    try:
+                        price_store.load(prices_path)
+                        price_store_ready = price_store.has_data()
+                    except Exception as exc:
+                        print(
+                            f"[FinSearch] Warning: Failed to load prices from {prices_path}: {exc}"
+                        )
+                        price_store_ready = False
+                else:
+                    print(
+                        f"[FinSearch] Warning: Price history missing at {prices_path}; "
+                        "index incomplete — rebuild with pre_index.py"
+                    )
+                    price_store_ready = False
+                print(f"[FinSearch] Auto-loaded index from: {idx_path}")
             else:
-                print(f"[FinSearch] Warning: Failed to load index from {_idx_path} (code {_ret})")
+                print(
+                    f"[FinSearch] Warning: Failed to load index from {idx_path} (code {ret})"
+                )
             break
     else:
         print("[FinSearch] No pre-built index found. Use POST /index to build one.")
 
 
+load_startup_index()
+
+
 class IndexRequest(BaseModel):
-    source_path: str = Field(..., min_length=1, description="Path to the source data file (e.g., CSV)")
+    source_path: str = Field(
+        ..., min_length=1, description="Path to the source data file (e.g., CSV)"
+    )
+    instrument: str = Field(
+        ..., min_length=1, description="Instrument identifier (e.g., ^NSEI)"
+    )
     window_size: int = Field(60, ge=1, le=100)
+
+    @field_validator("instrument")
+    @classmethod
+    def validate_instrument(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped or any(ch in value for ch in (",", "\n", "\r")):
+            raise ValueError(
+                "instrument must be a non-empty string without commas or newlines"
+            )
+        return stripped
+
 
 class SearchRequest(BaseModel):
-    query_features: List[List[float]] = Field(..., description="List of feature sequences (e.g., [close_prices, volumes])")
+    query_features: List[List[float]] = Field(
+        ..., description="List of feature sequences (e.g., [close_prices, volumes])"
+    )
     k_neighbors: int = Field(5, ge=1, le=100)
     window_size: int = Field(60, ge=1, le=100)
+    outcome_days: int = Field(20, ge=1, le=252)
+    instrument: Optional[str] = None
+    query_start_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    query_end_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
-    @model_validator(mode='after')
-    def validate_features(self) -> 'SearchRequest':
+    @model_validator(mode="after")
+    def validate_features(self) -> "SearchRequest":
         if not self.query_features:
-            raise ValueError('query_features cannot be empty')
+            raise ValueError("query_features cannot be empty")
         for idx, feature_list in enumerate(self.query_features):
             if len(feature_list) != self.window_size:
-                raise ValueError(f'Feature list at index {idx} has length {len(feature_list)}, expected window_size {self.window_size}')
+                raise ValueError(
+                    f"Feature list at index {idx} has length {len(feature_list)}, "
+                    f"expected window_size {self.window_size}"
+                )
+            for val in feature_list:
+                if not math.isfinite(val):
+                    raise ValueError(
+                        f"Feature list at index {idx} contains non-finite float value"
+                    )
+
+        if self.query_start_date is not None and self.query_end_date is not None:
+            if self.query_start_date > self.query_end_date:
+                raise ValueError(
+                    "query_start_date must be less than or equal to query_end_date"
+                )
+
+        inst_cleaned = self.instrument.strip() if isinstance(self.instrument, str) else ""
+        if inst_cleaned and (
+            (self.query_start_date is None) != (self.query_end_date is None)
+        ):
+            raise ValueError(
+                "Both query_start_date and query_end_date must be provided together "
+                "when instrument date-range filtering is specified"
+            )
         return self
 
-@app.post("/index")
-def build_index(req: IndexRequest):
-    if not core:
-        raise HTTPException(status_code=500, detail="C++ Core not loaded")
-    if not os.path.exists(req.source_path):
-        raise HTTPException(status_code=400, detail="Source file not found")
-        
-    ret = core.build_index_from_csv(req.source_path, req.window_size)
-    if ret < 0:
-        raise HTTPException(status_code=500, detail=f"Failed to build index, error code: {ret}")
-    return {"status": "success", "message": "Index built successfully"}
-
-@app.post("/search")
-def search_index(req: SearchRequest):
-    if not core:
-        raise HTTPException(status_code=500, detail="C++ Core not loaded")
-    
-    try:
-        results = core.search(req.query_features, req.k_neighbors, req.window_size)
-        return {"status": "success", "results": results}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 class SymbolSearchRequest(BaseModel):
     symbol: str = Field(..., min_length=1)
     window_size: int = Field(60, ge=1, le=100)
     k_neighbors: int = Field(5, ge=1, le=100)
+    outcome_days: int = Field(20, ge=1, le=252)
 
-@app.post("/search/symbol")
-def search_symbol(req: SymbolSearchRequest):
+    @field_validator("symbol")
+    @classmethod
+    def validate_symbol(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("symbol must be a non-empty string")
+        return stripped
+
+
+class CreateKeyRequest(BaseModel):
+    label: Optional[str] = Field(None, max_length=100)
+
+
+@app.get("/health")
+def health_check() -> Dict[str, Any]:
+    return {
+        "status": "ok",
+        "index_loaded": bool(core is not None and index_loaded),
+        "price_history_loaded": bool(price_store_ready and price_store.has_data()),
+        "vectors": int(vector_count),
+        "instruments": price_store.instruments() if price_store_ready else [],
+    }
+
+
+@app.post("/api/keys", status_code=status.HTTP_201_CREATED)
+def create_api_key(
+    request: Request,
+    response: Response,
+    req: Optional[CreateKeyRequest] = Body(default=None),
+) -> Dict[str, Any]:
+    auth_service.authorize_key_issuance(request, response)
+    label = req.label if req is not None else None
+    return auth_service.issue_key(label=label)
+
+
+@app.post("/index")
+def build_index(
+    req: IndexRequest,
+    _auth: Dict[str, Any] = Depends(require_admin_key),
+) -> Dict[str, Any]:
+    global price_store_ready, index_loaded, vector_count, active_window_size, active_feature_count
+
+    if not core:
+        raise HTTPException(status_code=500, detail="C++ Core not loaded")
+    if not os.path.exists(req.source_path):
+        raise HTTPException(status_code=400, detail="Source file not found")
+
+    try:
+        validate_index_csv(req.source_path)
+        bars = load_bars_from_ohlcv_csv(req.source_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if len(bars) < req.window_size:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Not enough valid rows ({len(bars)}) for window_size={req.window_size}",
+        )
+
+    try:
+        ret = core.build_index_from_csv(req.source_path, req.instrument, req.window_size)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    if ret < 0:
+        status_code = 400 if ret in (-1, -2) else 500
+        raise HTTPException(
+            status_code=status_code,
+            detail=f"Failed to build index, error code: {ret}",
+        )
+
+    # Update in-memory PriceStore only (never overwrite pre-baked disk prices).
+    price_store.add_bars(req.instrument, bars)
+    price_store_ready = price_store.has_data()
+    index_loaded = True
+    active_window_size = req.window_size
+    active_feature_count = 2
+    vector_count += max(0, len(bars) - req.window_size + 1)
+
+    return {
+        "status": "success",
+        "message": "Index built successfully",
+        "instrument": req.instrument,
+    }
+
+
+@app.post("/search")
+def search_index(
+    req: SearchRequest,
+    _auth: Dict[str, Any] = Depends(require_api_key),
+) -> Dict[str, Any]:
     if not core:
         raise HTTPException(status_code=500, detail="C++ Core not loaded")
 
-    if req.window_size != 60:
-        raise HTTPException(status_code=400, detail="Only window_size=60 is currently supported by the active index.")
-    
+    if (
+        req.window_size != active_window_size
+        or len(req.query_features) != active_feature_count
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Query dimension mismatch: expected {active_feature_count} "
+                f"features of length {active_window_size}."
+            ),
+        )
+
+    if not price_store_ready or not price_store.has_data():
+        raise HTTPException(
+            status_code=503,
+            detail="index incomplete — rebuild with pre_index.py",
+        )
+
     try:
-        # Download 1 year of data to ensure we have enough trading days
+        exclude_inst = (
+            req.instrument.strip()
+            if isinstance(req.instrument, str) and req.instrument.strip()
+            else None
+        )
+        if exclude_inst:
+            raw_results = core.search(
+                req.query_features,
+                req.k_neighbors,
+                req.window_size,
+                exclude_instrument=exclude_inst,
+                exclude_start_date=req.query_start_date,
+                exclude_end_date=req.query_end_date,
+            )
+        else:
+            raw_results = core.search(req.query_features, req.k_neighbors, req.window_size)
+        matches = assemble_matches(raw_results, price_store, outcome_days=req.outcome_days)
+        return {"status": "success", "results": matches}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+def _clean_ohlcv_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+    if isinstance(df.columns, pd.MultiIndex):
+        df = df.copy()
+        df.columns = df.columns.droplevel(1)
+    else:
+        df = df.copy()
+
+    ohlc_cols = [col for col in ("Open", "High", "Low", "Close") if col in df.columns]
+    if ohlc_cols:
+        for col in ohlc_cols:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+        df = df.dropna(subset=ohlc_cols)
+
+    if "Volume" in df.columns:
+        df["Volume"] = pd.to_numeric(df["Volume"], errors="coerce").fillna(0.0)
+    else:
+        df["Volume"] = 0.0
+
+    return df
+
+
+def _sort_and_dedupe_by_date(df: pd.DataFrame) -> Tuple[pd.DataFrame, Optional[List[str]]]:
+    raw_dates: Any = None
+    if "Date" in df.columns:
+        raw_dates = df["Date"]
+    elif "Datetime" in df.columns:
+        raw_dates = df["Datetime"]
+    elif isinstance(df.index, pd.DatetimeIndex):
+        raw_dates = df.index
+    elif not pd.api.types.is_numeric_dtype(df.index.dtype):
+        raw_dates = df.index
+
+    if raw_dates is None:
+        return df, None
+
+    parsed = pd.Series(pd.to_datetime(raw_dates, errors="coerce"), index=df.index)
+    if not parsed.notna().any():
+        return df, None
+
+    valid_mask = parsed.notna()
+    work = df.loc[valid_mask].copy()
+    parsed_valid = parsed.loc[valid_mask]
+
+    work["_finsearch_sort_ts"] = parsed_valid.values
+    work["_finsearch_date_str"] = parsed_valid.dt.strftime("%Y-%m-%d").values
+    work = work.sort_values("_finsearch_sort_ts", kind="mergesort")
+    work = work.drop_duplicates(subset=["_finsearch_date_str"], keep="last")
+    date_strings = work["_finsearch_date_str"].tolist()
+    work = work.drop(columns=["_finsearch_sort_ts", "_finsearch_date_str"])
+    return work, date_strings
+
+
+@app.post("/search/symbol")
+def search_symbol(
+    req: SymbolSearchRequest,
+    _auth: Dict[str, Any] = Depends(require_api_key),
+) -> Dict[str, Any]:
+    if not core:
+        raise HTTPException(status_code=500, detail="C++ Core not loaded")
+
+    if req.window_size != active_window_size:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Only window_size={active_window_size} is currently supported by the active index.",
+        )
+
+    if not price_store_ready or not price_store.has_data():
+        raise HTTPException(
+            status_code=503,
+            detail="index incomplete — rebuild with pre_index.py",
+        )
+
+    try:
         df = yf.download(req.symbol, period="1y", progress=False)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to fetch data for symbol {req.symbol}: {str(e)}")
-        
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Failed to fetch data for symbol {req.symbol}: {str(exc)}",
+        )
+
+    if df is None or df.empty:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Not enough historical data found for {req.symbol}",
+        )
+
+    df = _clean_ohlcv_dataframe(df)
+    df, date_strings = _sort_and_dedupe_by_date(df)
     if df.empty or len(df) < req.window_size:
-        raise HTTPException(status_code=404, detail=f"Not enough historical data found for {req.symbol}")
-        
-    # Extract the last window_size rows
+        raise HTTPException(
+            status_code=404,
+            detail=f"Not enough historical data found for {req.symbol}",
+        )
+
     df_window = df.tail(req.window_size)
-    
+    q_start_date: Optional[str] = None
+    q_end_date: Optional[str] = None
+    if date_strings and len(date_strings) >= req.window_size:
+        window_dates = date_strings[-req.window_size:]
+        q_start_date = window_dates[0]
+        q_end_date = window_dates[-1]
+
     try:
-        # Squeeze in case of multi-index columns format from yfinance >= 0.2.x
-        if isinstance(df_window.columns, pd.MultiIndex):
-            df_window.columns = df_window.columns.droplevel(1)
-            
-        q_close = df_window["Close"].values.tolist()
-        q_vol = df_window["Volume"].values.tolist()
-    except KeyError as e:
-        raise HTTPException(status_code=500, detail=f"Required target columns missing from yfinance data: {str(e)}")
+        q_close = [float(val) for val in df_window["Close"].tolist()]
+        q_vol = [float(val) for val in df_window["Volume"].tolist()]
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Required target columns missing from yfinance data: {str(exc)}",
+        )
+
+    if any(not math.isfinite(val) for val in q_close + q_vol):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Not enough finite historical data found for {req.symbol}",
+        )
 
     query_features = [q_close, q_vol]
-    
+
     try:
-        results = core.search(query_features, req.k_neighbors, req.window_size)
-        return {"status": "success", "results": results}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raw_results = core.search(
+            query_features,
+            req.k_neighbors,
+            req.window_size,
+            exclude_instrument=req.symbol,
+            exclude_start_date=q_start_date,
+            exclude_end_date=q_end_date,
+        )
+        matches = assemble_matches(raw_results, price_store, outcome_days=req.outcome_days)
+        return {"status": "success", "results": matches}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+_OHLCV_PERIOD_MAP: Dict[str, str] = {
+    "6m": "6mo",
+    "6mo": "6mo",
+    "1y": "1y",
+    "3y": "3y",
+    "5y": "5y",
+}
+
 
 @app.get("/ohlcv")
 def get_ohlcv(
     symbol: str = Query(..., min_length=1),
     from_date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    to_date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
-):
+    to_date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    period: Optional[str] = Query("1y"),
+    _auth: Dict[str, Any] = Depends(require_api_key),
+) -> List[Dict[str, Any]]:
+    resolved_period = "1y"
+    if period is not None:
+        period_key = period.strip().lower()
+        if period_key not in _OHLCV_PERIOD_MAP:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid period '{period}'. Allowed values: 6mo, 1y, 3y, 5y.",
+            )
+        resolved_period = _OHLCV_PERIOD_MAP[period_key]
+
     if from_date and to_date and from_date > to_date:
-        raise HTTPException(status_code=400, detail="from_date must be less than or equal to to_date")
+        raise HTTPException(
+            status_code=400,
+            detail="from_date must be less than or equal to to_date",
+        )
     try:
         if from_date and to_date:
             df = yf.download(symbol, start=from_date, end=to_date, progress=False)
         else:
-            df = yf.download(symbol, period="1y", progress=False)
-            
+            df = yf.download(symbol, period=resolved_period, progress=False)
+
+        if df is None or df.empty:
+            return []
+
+        df = _clean_ohlcv_dataframe(df)
         if df.empty:
             return []
-            
-        if isinstance(df.columns, pd.MultiIndex):
-            df.columns = df.columns.droplevel(1)
-            
+
         df = df.reset_index()
-        
-        records = []
+
+        records: List[Dict[str, Any]] = []
+        date_col = (
+            "Date"
+            if "Date" in df.columns
+            else "Datetime" if "Datetime" in df.columns else df.columns[0]
+        )
+
         for _, row in df.iterrows():
-            date_col = 'Date' if 'Date' in row else 'Datetime' if 'Datetime' in row else df.columns[0]
-            
             date_val = row[date_col]
             if isinstance(date_val, pd.Timestamp):
-                time_str = date_val.strftime('%Y-%m-%d')
+                time_str = date_val.strftime("%Y-%m-%d")
             else:
-                time_str = str(date_val).split(' ')[0]
-                
-            records.append({
-                "time": time_str,
-                "open": float(row.get("Open", 0.0)),
-                "high": float(row.get("High", 0.0)),
-                "low": float(row.get("Low", 0.0)),
-                "close": float(row.get("Close", 0.0)),
-                "volume": float(row.get("Volume", 0.0))
-            })
-            
-        return records
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch OHLCV: {str(e)}")
+                time_str = str(date_val).split(" ")[0]
+
+            open_val = float(row.get("Open", 0.0))
+            high_val = float(row.get("High", 0.0))
+            low_val = float(row.get("Low", 0.0))
+            close_val = float(row.get("Close", 0.0))
+            vol_val = float(row.get("Volume", 0.0))
+
+            if not (
+                math.isfinite(open_val)
+                and math.isfinite(high_val)
+                and math.isfinite(low_val)
+                and math.isfinite(close_val)
+            ):
+                continue
+            if not math.isfinite(vol_val):
+                vol_val = 0.0
+
+            records.append(
+                {
+                    "time": time_str,
+                    "open": open_val,
+                    "high": high_val,
+                    "low": low_val,
+                    "close": close_val,
+                    "volume": vol_val,
+                }
+            )
+
+        deduped_by_time: Dict[str, Dict[str, Any]] = {}
+        for rec in records:
+            deduped_by_time[rec["time"]] = rec
+        return [deduped_by_time[t] for t in sorted(deduped_by_time.keys())]
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch OHLCV: {str(exc)}")
+
+
+_SYMBOL_SEARCH_CACHE_TTL_SECONDS = 600.0
+_SYMBOL_SEARCH_CACHE_MAX_ENTRIES = 256
+_symbol_search_cache: Dict[Tuple[str, int], Tuple[float, List[Dict[str, str]]]] = {}
+_symbol_search_cache_lock = threading.Lock()
+_ALLOWED_QUOTE_TYPES = {"EQUITY", "ETF", "INDEX"}
+
+
+def _symbol_priority_score(symbol: str, exchange: str, query_lower: str) -> Tuple[int, int, str]:
+    sym_upper = symbol.upper()
+    exch_upper = exchange.upper()
+
+    is_nse = sym_upper.endswith(".NS") or sym_upper.startswith("^NSE") or exch_upper in {"NSE", "NSI"}
+    is_bse = sym_upper.endswith(".BO") or sym_upper == "^BSESN" or exch_upper in {"BSE", "BOM", "BOMBAY"}
+
+    if is_nse:
+        region_rank = 0
+    elif is_bse:
+        region_rank = 1
+    else:
+        region_rank = 2
+
+    sym_base = sym_upper.split(".")[0].lstrip("^").lower()
+    prefix_rank = 0 if sym_base.startswith(query_lower) else 1
+    return (region_rank, prefix_rank, sym_upper)
+
+
+def _format_exchange_label(symbol: str, raw_exchange: str) -> str:
+    sym_upper = symbol.upper()
+    exch_upper = raw_exchange.upper()
+    if sym_upper.startswith("^NSE") or exch_upper in {"NSE", "NSI"} or sym_upper.endswith(".NS"):
+        return "NSE"
+    if sym_upper == "^BSESN" or exch_upper in {"BSE", "BOM", "BOMBAY"} or sym_upper.endswith(".BO"):
+        return "BSE"
+    return raw_exchange or "GLOBAL"
+
+
+@app.get("/symbols/search")
+def search_symbols(
+    q: str = Query(..., min_length=1, max_length=60),
+    limit: int = Query(8, ge=1, le=15),
+    _auth: Dict[str, Any] = Depends(require_autocomplete_key),
+) -> Dict[str, List[Dict[str, str]]]:
+    cleaned = q.strip()
+    if not cleaned:
+        return {"results": []}
+
+    cache_key = (cleaned.lower(), limit)
+    now = time.monotonic()
+
+    with _symbol_search_cache_lock:
+        cached = _symbol_search_cache.get(cache_key)
+        if cached and (now - cached[0]) < _SYMBOL_SEARCH_CACHE_TTL_SECONDS:
+            return {"results": cached[1]}
+
+    results: List[Dict[str, str]] = []
+    try:
+        search = yf.Search(cleaned, max_results=max(limit * 2, 12))
+        quotes = getattr(search, "quotes", None) or []
+    except Exception:
+        return {"results": []}
+
+    seen: set[str] = set()
+    candidates: List[Tuple[Tuple[int, int, str], Dict[str, str]]] = []
+    q_lower = cleaned.lower()
+
+    for quote in quotes:
+        if not isinstance(quote, dict):
+            continue
+        symbol = str(quote.get("symbol") or "").strip()
+        if not symbol or symbol in seen:
+            continue
+        quote_type = str(quote.get("quoteType") or "").upper()
+        if quote_type and quote_type not in _ALLOWED_QUOTE_TYPES:
+            continue
+
+        name = str(
+            quote.get("shortname")
+            or quote.get("longname")
+            or symbol
+        ).strip()
+        raw_exchange = str(quote.get("exchDisp") or quote.get("exchange") or "").strip()
+        exchange = _format_exchange_label(symbol, raw_exchange)
+
+        seen.add(symbol)
+        priority = _symbol_priority_score(symbol, raw_exchange, q_lower)
+        candidates.append(
+            (
+                priority,
+                {
+                    "symbol": symbol,
+                    "name": name,
+                    "exchange": exchange,
+                    "type": quote_type or "EQUITY",
+                },
+            )
+        )
+
+    candidates.sort(key=lambda item: item[0])
+    results = [item[1] for item in candidates[:limit]]
+
+    with _symbol_search_cache_lock:
+        if len(_symbol_search_cache) >= _SYMBOL_SEARCH_CACHE_MAX_ENTRIES:
+            oldest_key = min(_symbol_search_cache.items(), key=lambda kv: kv[1][0])[0]
+            _symbol_search_cache.pop(oldest_key, None)
+        _symbol_search_cache[cache_key] = (now, results)
+
+    return {"results": results}

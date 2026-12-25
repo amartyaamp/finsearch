@@ -1,6 +1,7 @@
 #include "csv_data_source.h"
 #include "csv_parser.h"
 #include "gtest/gtest.h"
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -113,4 +114,33 @@ TEST(CsvDataSourceTest, MissingFileHandledGracefully) {
   EXPECT_TRUE(data.volumes.empty());
   EXPECT_TRUE(data.features.empty());
   EXPECT_TRUE(data.row_metadata.empty());
+}
+
+// 5. Non-finite values (nan/inf) in feature columns must be skipped cleanly.
+TEST(CsvDataSourceTest, SkipsNonFiniteValues) {
+  {
+    std::ofstream f(TEST_CSV);
+    f << "date,open,high,low,close,volume\n";
+    f << "2023-01-01,100,110,90,102.5,1000\n";
+    f << "2023-01-02,101,111,91,nan,1100\n";
+    f << "2023-01-03,102,112,92,104.0,inf\n";
+    f << "2023-01-04,103,113,93,-inf,1300\n";
+    f << "2023-01-05,104,114,94,NaN,1400\n";
+    f << "2023-01-06,105,115,95,106.5,1500\n";
+  }
+
+  CsvDataSource source(TEST_CSV, default_ohlcv_config());
+  TimeSeriesData data = source.load();
+
+  ASSERT_EQ(data.row_metadata.size(), 2u);
+  EXPECT_EQ(data.row_metadata[0].timestamp, "2023-01-01");
+  EXPECT_EQ(data.row_metadata[1].timestamp, "2023-01-06");
+  ASSERT_EQ(data.features[0].size(), 2u);
+  ASSERT_EQ(data.features[1].size(), 2u);
+  EXPECT_TRUE(std::isfinite(data.features[0][0]));
+  EXPECT_TRUE(std::isfinite(data.features[0][1]));
+  EXPECT_NEAR(data.features[0][0], 102.5f, 1e-4f);
+  EXPECT_NEAR(data.features[0][1], 106.5f, 1e-4f);
+
+  remove_test_csv();
 }

@@ -116,3 +116,57 @@
 }
 
 .githubLink:hover { color: #f1f5f9; }
+
+.helpBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #111827;
+  border: 1px solid #1f2d47;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.helpBtn:hover,
+.helpBtnActive {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(129, 140, 248, 0.5);
+  color: #e0e7ff;
+}
+
+.helpLabel {
+  line-height: 1;
+}
+
+@media (max-width: 480px) {
+  .inner {
+    padding: 0 12px;
+  }
+
+  .brand {
+    gap: 8px;
+  }
+
+  .brandTag {
+    display: none;
+  }
+
+  .right {
+    gap: 8px;
+  }
+
+  .statusPill {
+    padding: 4px 9px;
+  }
+
+  .helpBtn {
+    padding: 0 8px;
+  }
+}
