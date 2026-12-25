@@ -45,8 +45,7 @@ docker build -t $IMAGE_NAME .
 
 echo -e "${GREEN}✅ Build complete! Running containerized tests...${NC}"
 
-# Run the docker container with a name so we can reference it in cleanup.
-# The Dockerfile's CMD/ENTRYPOINT is expected to run the tests.
-docker run --name $CONTAINER_NAME $IMAGE_NAME
+# Run the C++ and Python test suites inside the built container.
+docker run --name $CONTAINER_NAME $IMAGE_NAME bash -c "fin_search_test && pytest /workspace/api/tests/test_api.py"
 
 echo -e "${GREEN}🎉 All local CI tests passed successfully!${NC}"

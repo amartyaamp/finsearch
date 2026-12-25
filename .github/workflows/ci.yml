@@ -59,7 +59,7 @@ jobs:
 
     - name: Run Tests in Docker
       run: |
-        docker run --rm fin_search:test
+        docker run --rm fin_search:test bash -c "fin_search_test && pytest /workspace/api/tests/test_api.py"
 
     - name: Log in to GitHub Container Registry
       if: github.event_name != 'pull_request'

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
+// Allow up to 60s on Vercel Hobby when upstream free-tier backend wakes from sleep
+export const maxDuration = 60;
 
 type RouteContext = {
   params: Promise<{ path: string[] }>;

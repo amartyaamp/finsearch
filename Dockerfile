@@ -59,19 +59,22 @@ RUN cmake . && make -j$(nproc) && make install && ldconfig
 COPY api/ /workspace/api/
 COPY scripts/ /workspace/scripts/
 
-# 6. Runtime environment
+# 6. Runtime environment (writable HOME/cache for non-root hosts like Hugging Face Spaces)
 ENV PYTHONPATH=/workspace
 ENV FIN_INDEX_PATH=/app/nifty.faiss
 ENV PYTHONUNBUFFERED=1
+ENV HOME=/tmp
+ENV XDG_CACHE_HOME=/tmp/.cache
 
 # Switch to /app for execution
 WORKDIR /app
 
 # 7. Pre-index 5y Nifty 50 (^NSEI), Bank Nifty (^NSEBANK), and Nifty 50 constituents
 RUN cd /workspace && python3 scripts/pre_index.py && \
-    mv /workspace/nifty.faiss /workspace/nifty.faiss.meta /workspace/nifty.faiss.prices.csv /app/
+    mv /workspace/nifty.faiss /workspace/nifty.faiss.meta /workspace/nifty.faiss.prices.csv /app/ && \
+    chmod -R a+rX /app /workspace
 
-EXPOSE 8000
+EXPOSE 7860 8000
 
-# Default command: run C++ tests and Python API tests (Overridden by Railway / docker-compose in prod)
-CMD ["bash", "-c", "fin_search_test && pytest /workspace/api/tests/test_api.py"]
+# Default command: start API server (HF Spaces uses PORT=7860; Railway/compose override PORT)
+CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-7860}"]
