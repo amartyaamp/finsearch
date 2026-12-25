@@ -80,6 +80,21 @@ class FinSearchCore:
         ]
         self.lib.fin_search_service_search_excluding.restype = POINTER(CSearchResult)
 
+        self.lib.fin_search_service_search_filtered.argtypes = [
+            c_void_p,
+            POINTER(POINTER(c_float)),
+            c_size_t,
+            c_size_t,
+            c_int,
+            c_char_p,
+            c_char_p,
+            c_char_p,
+            POINTER(c_char_p),
+            c_size_t,
+            POINTER(c_size_t),
+        ]
+        self.lib.fin_search_service_search_filtered.restype = POINTER(CSearchResult)
+
         self.lib.fin_search_free_results.argtypes = [POINTER(CSearchResult), c_size_t]
 
     def __del__(self):
@@ -118,6 +133,7 @@ class FinSearchCore:
         exclude_instrument: Optional[str] = None,
         exclude_start_date: Optional[str] = None,
         exclude_end_date: Optional[str] = None,
+        allowed_instruments: Optional[list[str]] = None,
     ) -> list[dict]:
         num_features = len(query_features)
         
@@ -140,7 +156,20 @@ class FinSearchCore:
             if isinstance(exclude_instrument, str)
             else ""
         )
-        if cleaned_exclude_inst:
+
+        # Distinguish None (unrestricted) from an explicit empty allowlist (0 matches)
+        cleaned_allowed: Optional[list[bytes]] = None
+        if allowed_instruments is not None:
+            cleaned_allowed = [
+                inst.strip().encode("utf-8")
+                for inst in allowed_instruments
+                if isinstance(inst, str) and inst.strip()
+            ]
+            if not cleaned_allowed:
+                return []
+
+        if cleaned_exclude_inst or cleaned_allowed is not None:
+            exc_inst = cleaned_exclude_inst.encode("utf-8") if cleaned_exclude_inst else None
             exc_start = (
                 exclude_start_date.strip().encode("utf-8")
                 if isinstance(exclude_start_date, str) and exclude_start_date.strip()
@@ -151,17 +180,33 @@ class FinSearchCore:
                 if isinstance(exclude_end_date, str) and exclude_end_date.strip()
                 else None
             )
-            res_ptr = self.lib.fin_search_service_search_excluding(
-                self.handle,
-                float_ptr_array,
-                num_features,
-                window_size,
-                k_neighbors,
-                cleaned_exclude_inst.encode("utf-8"),
-                exc_start,
-                exc_end,
-                ctypes.byref(out_count),
-            )
+            if cleaned_allowed is not None:
+                allowed_array = (c_char_p * len(cleaned_allowed))(*cleaned_allowed)
+                res_ptr = self.lib.fin_search_service_search_filtered(
+                    self.handle,
+                    float_ptr_array,
+                    num_features,
+                    window_size,
+                    k_neighbors,
+                    exc_inst,
+                    exc_start,
+                    exc_end,
+                    allowed_array,
+                    len(cleaned_allowed),
+                    ctypes.byref(out_count),
+                )
+            else:
+                res_ptr = self.lib.fin_search_service_search_excluding(
+                    self.handle,
+                    float_ptr_array,
+                    num_features,
+                    window_size,
+                    k_neighbors,
+                    exc_inst,
+                    exc_start,
+                    exc_end,
+                    ctypes.byref(out_count),
+                )
         else:
             res_ptr = self.lib.fin_search_service_search(
                 self.handle,

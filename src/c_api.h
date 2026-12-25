@@ -64,6 +64,22 @@ CSearchResult* fin_search_service_search_excluding(
     size_t* out_count
 );
 
+// Search the index with both optional self-match exclusion and an optional
+// allowlist of instruments (NULL or num_allowed_instruments == 0 means search all).
+CSearchResult* fin_search_service_search_filtered(
+    FinSearchServiceHandle handle,
+    const float** query_series,
+    size_t num_features,
+    size_t window_size,
+    int k_neighbors,
+    const char* exclude_instrument,
+    const char* exclude_start_date,
+    const char* exclude_end_date,
+    const char** allowed_instruments,
+    size_t num_allowed_instruments,
+    size_t* out_count
+);
+
 // Free an allocated CSearchResult array
 void fin_search_free_results(CSearchResult* results, size_t count);
 

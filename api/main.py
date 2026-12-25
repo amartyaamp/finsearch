@@ -3,7 +3,7 @@ import os
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.encoders import jsonable_encoder
@@ -24,6 +24,11 @@ from price_store import (
     load_bars_from_ohlcv_csv,
     validate_canonical_ohlcv_csv,
     validate_index_csv,
+)
+from sectors import (
+    build_instrument_sector_map,
+    get_sector,
+    instruments_for_sector,
 )
 
 app = FastAPI(title="FinSearch API", description="Time Series Pattern Matcher Service")
@@ -162,6 +167,14 @@ class SearchRequest(BaseModel):
     instrument: Optional[str] = None
     query_start_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     query_end_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    instruments: Optional[List[str]] = Field(
+        None,
+        description="Optional allowlist of indexed instruments to restrict matches to.",
+    )
+    sector: Optional[str] = Field(
+        None,
+        description="Optional sector name to restrict matches to (e.g., Auto, Banking, IT).",
+    )
 
     @model_validator(mode="after")
     def validate_features(self) -> "SearchRequest":
@@ -201,6 +214,9 @@ class SymbolSearchRequest(BaseModel):
     window_size: int = Field(60, ge=1, le=100)
     k_neighbors: int = Field(5, ge=1, le=100)
     outcome_days: int = Field(20, ge=1, le=252)
+    scope: Literal["all", "same_sector", "same_stock"] = "all"
+    instruments: Optional[List[str]] = None
+    sector: Optional[str] = None
 
     @field_validator("symbol")
     @classmethod
@@ -217,12 +233,14 @@ class CreateKeyRequest(BaseModel):
 
 @app.get("/health")
 def health_check() -> Dict[str, Any]:
+    instruments_list = price_store.instruments() if price_store_ready else []
     return {
         "status": "ok",
         "index_loaded": bool(core is not None and index_loaded),
         "price_history_loaded": bool(price_store_ready and price_store.has_data()),
         "vectors": int(vector_count),
-        "instruments": price_store.instruments() if price_store_ready else [],
+        "instruments": instruments_list,
+        "instrument_sectors": build_instrument_sector_map(instruments_list),
     }
 
 
@@ -288,6 +306,34 @@ def build_index(
     }
 
 
+def _resolve_allowed_instruments(
+    explicit_instruments: Optional[List[str]],
+    explicit_sector: Optional[str],
+    available_instruments: List[str],
+    scope: str = "all",
+    query_symbol: Optional[str] = None,
+) -> Tuple[Optional[List[str]], Optional[str]]:
+    """Resolves query-time instrument allowlist from explicit filters or scope."""
+    if explicit_instruments is not None:
+        cleaned = [s.strip() for s in explicit_instruments if isinstance(s, str) and s.strip()]
+        return cleaned, explicit_sector.strip() if isinstance(explicit_sector, str) and explicit_sector.strip() else None
+
+    if explicit_sector and explicit_sector.strip():
+        sec = explicit_sector.strip()
+        return instruments_for_sector(sec, available_instruments), sec
+
+    if scope == "same_stock" and query_symbol:
+        return [query_symbol.strip()], get_sector(query_symbol)
+
+    if scope == "same_sector" and query_symbol:
+        sec = get_sector(query_symbol)
+        if not sec:
+            return [], None
+        return instruments_for_sector(sec, available_instruments), sec
+
+    return None, get_sector(query_symbol) if query_symbol else None
+
+
 @app.post("/search")
 def search_index(
     req: SearchRequest,
@@ -320,17 +366,25 @@ def search_index(
             if isinstance(req.instrument, str) and req.instrument.strip()
             else None
         )
+        allowed_instruments, _applied_sector = _resolve_allowed_instruments(
+            req.instruments,
+            req.sector,
+            price_store.instruments(),
+        )
+        search_kwargs: Dict[str, Any] = {}
         if exclude_inst:
-            raw_results = core.search(
-                req.query_features,
-                req.k_neighbors,
-                req.window_size,
-                exclude_instrument=exclude_inst,
-                exclude_start_date=req.query_start_date,
-                exclude_end_date=req.query_end_date,
-            )
-        else:
-            raw_results = core.search(req.query_features, req.k_neighbors, req.window_size)
+            search_kwargs["exclude_instrument"] = exclude_inst
+            search_kwargs["exclude_start_date"] = req.query_start_date
+            search_kwargs["exclude_end_date"] = req.query_end_date
+        if allowed_instruments is not None:
+            search_kwargs["allowed_instruments"] = allowed_instruments
+
+        raw_results = core.search(
+            req.query_features,
+            req.k_neighbors,
+            req.window_size,
+            **search_kwargs,
+        )
         matches = assemble_matches(raw_results, price_store, outcome_days=req.outcome_days)
         return {"status": "success", "results": matches}
     except Exception as exc:
@@ -457,6 +511,13 @@ def search_symbol(
     query_features = [q_close, q_vol]
 
     try:
+        allowed_instruments, resolved_sector = _resolve_allowed_instruments(
+            req.instruments,
+            req.sector,
+            price_store.instruments(),
+            scope=req.scope,
+            query_symbol=req.symbol,
+        )
         raw_results = core.search(
             query_features,
             req.k_neighbors,
@@ -464,9 +525,15 @@ def search_symbol(
             exclude_instrument=req.symbol,
             exclude_start_date=q_start_date,
             exclude_end_date=q_end_date,
+            allowed_instruments=allowed_instruments,
         )
         matches = assemble_matches(raw_results, price_store, outcome_days=req.outcome_days)
-        return {"status": "success", "results": matches}
+        return {
+            "status": "success",
+            "scope": req.scope,
+            "sector": resolved_sector,
+            "results": matches,
+        }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 

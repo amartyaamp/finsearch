@@ -85,7 +85,7 @@ int fin_search_service_load_index(FinSearchServiceHandle handle, const char* ind
     }
 }
 
-CSearchResult* fin_search_service_search_excluding(
+CSearchResult* fin_search_service_search_filtered(
     FinSearchServiceHandle handle,
     const float** query_series,
     size_t num_features,
@@ -94,6 +94,8 @@ CSearchResult* fin_search_service_search_excluding(
     const char* exclude_instrument,
     const char* exclude_start_date,
     const char* exclude_end_date,
+    const char** allowed_instruments,
+    size_t num_allowed_instruments,
     size_t* out_count
 ) {
     if (out_count) {
@@ -113,19 +115,27 @@ CSearchResult* fin_search_service_search_excluding(
             cpp_query_series[i].assign(query_series[i], query_series[i] + window_size);
         }
 
-        QueryExclusion exclude;
+        QueryFilter filter;
         if (exclude_instrument) {
-            exclude.instrument = exclude_instrument;
+            filter.exclude.instrument = exclude_instrument;
         }
         if (exclude_start_date) {
-            exclude.start_date = exclude_start_date;
+            filter.exclude.start_date = exclude_start_date;
         }
         if (exclude_end_date) {
-            exclude.end_date = exclude_end_date;
+            filter.exclude.end_date = exclude_end_date;
+        }
+        if (allowed_instruments && num_allowed_instruments > 0) {
+            filter.allowed_instruments.reserve(num_allowed_instruments);
+            for (size_t i = 0; i < num_allowed_instruments; ++i) {
+                if (allowed_instruments[i]) {
+                    filter.allowed_instruments.emplace_back(allowed_instruments[i]);
+                }
+            }
         }
 
         auto results = service->search(
-            cpp_query_series, k_neighbors, static_cast<int>(window_size), exclude);
+            cpp_query_series, k_neighbors, static_cast<int>(window_size), filter);
         *out_count = results.size();
 
         if (results.empty()) {
@@ -150,6 +160,23 @@ CSearchResult* fin_search_service_search_excluding(
         *out_count = 0;
         return nullptr;
     }
+}
+
+CSearchResult* fin_search_service_search_excluding(
+    FinSearchServiceHandle handle,
+    const float** query_series,
+    size_t num_features,
+    size_t window_size,
+    int k_neighbors,
+    const char* exclude_instrument,
+    const char* exclude_start_date,
+    const char* exclude_end_date,
+    size_t* out_count
+) {
+    return fin_search_service_search_filtered(
+        handle, query_series, num_features, window_size, k_neighbors,
+        exclude_instrument, exclude_start_date, exclude_end_date,
+        nullptr, 0, out_count);
 }
 
 CSearchResult* fin_search_service_search(

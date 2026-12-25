@@ -244,6 +244,21 @@ TEST(CApiTest, SearchExcludingFiltersSelfMatchesAndHandlesNullsSafely) {
     }
     fin_search_free_results(excl_inst, out_count);
 
+    // 5. Filtered search restricting allowed_instruments to RELIANCE.NS while excluding 01-07..01-10
+    const char* allowed[1] = {" reliance.ns "};
+    out_count = 0;
+    CSearchResult* filtered_rel = fin_search_service_search_filtered(
+        handle, query_ptrs, 2, 4, 14, "RELIANCE.NS", "2024-01-07", "2024-01-10",
+        allowed, 1, &out_count);
+    ASSERT_NE(filtered_rel, nullptr);
+    // 7 RELIANCE windows minus 4 overlapping = 3 non-overlapping RELIANCE windows
+    EXPECT_EQ(out_count, 3u);
+    for (size_t i = 0; i < out_count; ++i) {
+        EXPECT_STREQ(filtered_rel[i].instrument, "RELIANCE.NS");
+        EXPECT_LT(std::string(filtered_rel[i].end_date), "2024-01-07");
+    }
+    fin_search_free_results(filtered_rel, out_count);
+
     fin_search_service_destroy(handle);
     std::filesystem::remove(rel_csv);
     std::filesystem::remove(infy_csv);

@@ -551,3 +551,45 @@ TEST_F(FaissIndexBackendTest, AdaptiveOverFetchSmallWindowCluster) {
   }
 }
 
+TEST_F(FaissIndexBackendTest, AllowedInstrumentsFilterAndSelfMatchCombined) {
+  const int w = 4;
+  const std::vector<float> q = {10.0f, 30.0f, 15.0f, 45.0f};
+
+  FaissIndexBackend backend;
+  backend.build_index({q}, make_sequential_dates(2024, 1, 1, 4), w, "MARUTI.NS");
+  backend.build_index({q}, make_sequential_dates(2024, 5, 1, 4), w, "MARUTI.NS");
+  backend.build_index({q}, make_sequential_dates(2024, 5, 1, 4), w, "M&M.NS");
+  backend.build_index({q}, make_sequential_dates(2024, 5, 1, 4), w, "INFY.NS");
+  ASSERT_EQ(backend.get_total_vectors(), 4u);
+
+  // Same-sector filter (Auto: MARUTI.NS + M&M.NS) + exclude current MARUTI window
+  QueryFilter sector_filter;
+  sector_filter.exclude = {"MARUTI.NS", "2024-05-01", "2024-05-04"};
+  sector_filter.allowed_instruments = {" maruti.ns ", "M&M.NS"};
+
+  auto sector_res = backend.search({q}, 5, w, sector_filter);
+  ASSERT_EQ(sector_res.size(), 2u);
+  for (const auto &r : sector_res) {
+    EXPECT_TRUE(r.metadata.instrument == "MARUTI.NS" ||
+                r.metadata.instrument == "M&M.NS");
+    EXPECT_FALSE(r.metadata.instrument == "MARUTI.NS" &&
+                 r.metadata.start_date == "2024-05-01");
+  }
+
+  // Same-stock filter (MARUTI.NS only) + exclude current window -> only Jan window remains
+  QueryFilter same_stock_filter;
+  same_stock_filter.exclude = {"MARUTI.NS", "2024-05-01", "2024-05-04"};
+  same_stock_filter.allowed_instruments = {"MARUTI.NS"};
+
+  auto stock_res = backend.search({q}, 5, w, same_stock_filter);
+  ASSERT_EQ(stock_res.size(), 1u);
+  EXPECT_EQ(stock_res[0].metadata.instrument, "MARUTI.NS");
+  EXPECT_EQ(stock_res[0].metadata.start_date, "2024-01-01");
+
+  // Unknown instrument allowlist -> returns 0 matches cleanly
+  QueryFilter missing_filter;
+  missing_filter.allowed_instruments = {"AAPL"};
+  auto missing_res = backend.search({q}, 5, w, missing_filter);
+  EXPECT_TRUE(missing_res.empty());
+}
+

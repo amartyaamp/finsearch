@@ -18,6 +18,7 @@ export const apiClient = axios.create({
 // ─── Types ────────────────────────────────────────────────
 
 export type OHLCVPeriod = '6mo' | '1y' | '3y' | '5y';
+export type MatchScope = 'all' | 'same_sector' | 'same_stock';
 
 export interface OHLCVBar {
   time: string;   // "YYYY-MM-DD"
@@ -45,7 +46,18 @@ export interface SearchMatch {
 
 export interface SearchResponse {
   status: string;
+  scope?: MatchScope;
+  sector?: string | null;
   results: SearchMatch[];
+}
+
+export interface HealthResponse {
+  status: string;
+  index_loaded: boolean;
+  price_history_loaded: boolean;
+  vectors: number;
+  instruments: string[];
+  instrument_sectors?: Record<string, string>;
 }
 
 export interface SymbolSuggestion {
@@ -100,6 +112,14 @@ export async function fetchOHLCV(
 }
 
 /**
+ * Fetch backend health & indexed instrument/sector metadata.
+ */
+export async function fetchHealth(): Promise<HealthResponse> {
+  const { data } = await apiClient.get<HealthResponse>('/health', { timeout: 5_000 });
+  return data;
+}
+
+/**
  * Run a pattern search for a symbol.
  * Returns matched historical windows sorted by confidence,
  * with instrument, bars, and outcome populated by the backend.
@@ -109,12 +129,14 @@ export async function searchSymbol(
   windowSize: number = 60,
   kNeighbors: number = 5,
   outcomeDays: number = 20,
-): Promise<SearchMatch[]> {
+  scope: MatchScope = 'all',
+): Promise<SearchResponse> {
   const { data } = await apiClient.post<SearchResponse>('/search/symbol', {
     symbol,
     window_size: windowSize,
     k_neighbors: kNeighbors,
     outcome_days: outcomeDays,
+    scope,
   });
-  return data.results;
+  return data;
 }

@@ -41,6 +41,13 @@ FinSearchService::search(const std::vector<std::vector<float>> &query_series, in
     return backend->search(query_series, k_neighbors, window_size, exclude);
 }
 
+std::vector<SearchResult>
+FinSearchService::search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
+                         int window_size, const QueryFilter &filter) {
+    std::shared_lock<std::shared_mutex> lock(rw_mutex);
+    return backend->search(query_series, k_neighbors, window_size, filter);
+}
+
 size_t FinSearchService::get_total_vectors() const {
     std::shared_lock<std::shared_mutex> lock(rw_mutex);
     return backend->get_total_vectors();

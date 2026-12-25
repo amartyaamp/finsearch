@@ -1344,3 +1344,124 @@ def test_ohlcv_invalid_period_from_to_priority_and_dedup():
     assert [b["time"] for b in bars] == ["2024-01-01", "2024-01-02", "2024-01-03"]
     assert bars[1]["close"] == 222.0
     assert bars[1]["volume"] == 999.0
+
+
+def test_query_time_scope_and_instrument_filtering(tmp_path):
+    """Issue #29: Same Stock, Same Sector, and explicit instruments allowlists filter cleanly."""
+    _require_core()
+
+    # Build a 3-instrument index: MARUTI.NS (Auto), M&M.NS (Auto), INFY.NS (IT)
+    rows_maruti = _generate_rows(140, start=date(2023, 1, 1), base_close=100.0)
+    rows_mm = _generate_rows(80, start=date(2023, 6, 1), base_close=200.0)
+    rows_infy = _generate_rows(80, start=date(2023, 6, 1), base_close=300.0)
+
+    maruti_csv = str(tmp_path / "maruti.csv")
+    mm_csv = str(tmp_path / "mm.csv")
+    infy_csv = str(tmp_path / "infy.csv")
+    _write_ohlcv_csv(maruti_csv, rows_maruti)
+    _write_ohlcv_csv(mm_csv, rows_mm)
+    _write_ohlcv_csv(infy_csv, rows_infy)
+
+    for csv_path, inst in [
+        (maruti_csv, "MARUTI.NS"),
+        (mm_csv, "M&M.NS"),
+        (infy_csv, "INFY.NS"),
+    ]:
+        r = client.post(
+            "/index",
+            headers={"X-Admin-Key": ADMIN_KEY},
+            json={"source_path": csv_path, "instrument": inst, "window_size": 60},
+        )
+        assert r.status_code == 200
+
+    # /health includes instrument_sectors mapping
+    health = client.get("/health").json()
+    assert health["instrument_sectors"]["MARUTI.NS"] == "Auto"
+    assert health["instrument_sectors"]["M&M.NS"] == "Auto"
+    assert health["instrument_sectors"]["INFY.NS"] == "IT"
+
+    # Build a yfinance-like DataFrame matching the last 60 rows of MARUTI.NS
+    tail_rows = rows_maruti[-60:]
+    df_maruti = pd.DataFrame(
+        {
+            "Open": [r[1] for r in tail_rows],
+            "High": [r[2] for r in tail_rows],
+            "Low": [r[3] for r in tail_rows],
+            "Close": [r[4] for r in tail_rows],
+            "Volume": [r[5] for r in tail_rows],
+        },
+        index=pd.to_datetime([r[0] for r in tail_rows]),
+    )
+
+    with patch("main.yf.download", return_value=df_maruti):
+        # 1. same_stock returns only non-overlapping earlier MARUTI.NS windows
+        resp_stock = client.post(
+            "/search/symbol",
+            headers={"X-API-Key": FREE_KEY},
+            json={
+                "symbol": "MARUTI.NS",
+                "window_size": 60,
+                "k_neighbors": 5,
+                "outcome_days": 20,
+                "scope": "same_stock",
+            },
+        )
+        assert resp_stock.status_code == 200
+        body_stock = resp_stock.json()
+        assert body_stock["scope"] == "same_stock"
+        assert body_stock["sector"] == "Auto"
+        assert len(body_stock["results"]) > 0
+        for m in body_stock["results"]:
+            assert m["instrument"] == "MARUTI.NS"
+            assert m["end_date"] < tail_rows[0][0]
+
+        # 2. same_sector returns only Auto instruments (MARUTI.NS or M&M.NS), never INFY.NS
+        resp_sector = client.post(
+            "/search/symbol",
+            headers={"X-API-Key": FREE_KEY},
+            json={
+                "symbol": "MARUTI.NS",
+                "window_size": 60,
+                "k_neighbors": 5,
+                "outcome_days": 20,
+                "scope": "same_sector",
+            },
+        )
+        assert resp_sector.status_code == 200
+        body_sector = resp_sector.json()
+        assert body_sector["sector"] == "Auto"
+        assert len(body_sector["results"]) > 0
+        for m in body_sector["results"]:
+            assert m["instrument"] in {"MARUTI.NS", "M&M.NS"}
+
+    # 3. Direct POST /search supports explicit instruments allowlist and sector filter
+    q_close = [float(r[4]) for r in tail_rows]
+    q_vol = [float(r[5]) for r in tail_rows]
+    resp_direct = client.post(
+        "/search",
+        headers={"X-API-Key": FREE_KEY},
+        json={
+            "query_features": [q_close, q_vol],
+            "k_neighbors": 3,
+            "window_size": 60,
+            "sector": "IT",
+        },
+    )
+    assert resp_direct.status_code == 200
+    direct_results = resp_direct.json()["results"]
+    assert len(direct_results) > 0
+    assert all(m["instrument"] == "INFY.NS" for m in direct_results)
+
+    # 4. Explicit unknown instrument allowlist returns empty cleanly (never unfiltered)
+    resp_empty = client.post(
+        "/search",
+        headers={"X-API-Key": FREE_KEY},
+        json={
+            "query_features": [q_close, q_vol],
+            "k_neighbors": 3,
+            "window_size": 60,
+            "instruments": ["UNKNOWN.NS"],
+        },
+    )
+    assert resp_empty.status_code == 200
+    assert resp_empty.json()["results"] == []

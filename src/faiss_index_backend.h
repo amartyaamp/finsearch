@@ -27,6 +27,10 @@ public:
   search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
          int window_size, const QueryExclusion &exclude) override;
 
+  std::vector<SearchResult>
+  search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
+         int window_size, const QueryFilter &filter) override;
+
   // Exposed for testing purposes
   size_t get_total_vectors() const { return index ? index->ntotal : 0; }
   size_t get_total_metadata() const { return metadata_store.size(); }

@@ -37,7 +37,7 @@ export function Navbar() {
           <a href="/" className={styles.brand}>
             <span className={styles.brandIcon}><Zap size={18} fill="currentColor" /></span>
             <span className={styles.brandName}>FinSearch</span>
-            <span className={styles.brandTag}>Base-Rate Explorer</span>
+            <span className={styles.brandTag}>Chart Search Engine</span>
           </a>
 
           {/* Right side */}

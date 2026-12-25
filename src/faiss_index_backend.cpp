@@ -1,11 +1,13 @@
 #include "faiss_index_backend.h"
 #include "engine.h"
+#include <faiss/impl/IDSelector.h>
 #include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <unordered_set>
 
 namespace {
 
@@ -40,6 +42,14 @@ std::string trim_copy(const std::string &s) {
     --end;
   }
   return s.substr(start, end - start);
+}
+
+std::string normalize_instrument_key(const std::string &s) {
+  std::string trimmed = trim_copy(s);
+  for (char &ch : trimmed) {
+    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  }
+  return trimmed;
 }
 
 bool equals_ignore_case_trimmed(const std::string &a, const std::string &b) {
@@ -307,12 +317,56 @@ void FaissIndexBackend::load_index(const std::string &index_path,
 std::vector<SearchResult> FaissIndexBackend::search(
     const std::vector<std::vector<float>> &raw_query_series, int k_neighbors,
     int window_size) {
-  return search(raw_query_series, k_neighbors, window_size, QueryExclusion{});
+  return search(raw_query_series, k_neighbors, window_size, QueryFilter{});
 }
 
 std::vector<SearchResult> FaissIndexBackend::search(
     const std::vector<std::vector<float>> &raw_query_series, int k_neighbors,
     int window_size, const QueryExclusion &exclude) {
+  QueryFilter filter;
+  filter.exclude = exclude;
+  return search(raw_query_series, k_neighbors, window_size, filter);
+}
+
+namespace {
+
+struct MetadataFilterSelector : public faiss::IDSelector {
+  const std::vector<WindowMetadata> &metadata_store;
+  const QueryExclusion &exclude;
+  bool has_exclusion;
+  const std::unordered_set<std::string> &allowed_set;
+  bool has_allowlist;
+
+  MetadataFilterSelector(const std::vector<WindowMetadata> &meta,
+                         const QueryExclusion &excl, bool has_excl,
+                         const std::unordered_set<std::string> &allowed,
+                         bool has_allow)
+      : metadata_store(meta), exclude(excl), has_exclusion(has_excl),
+        allowed_set(allowed), has_allowlist(has_allow) {}
+
+  bool is_member(faiss::idx_t id) const final {
+    if (id < 0 || static_cast<size_t>(id) >= metadata_store.size()) {
+      return false;
+    }
+    const WindowMetadata &meta = metadata_store[static_cast<size_t>(id)];
+    if (has_allowlist) {
+      if (allowed_set.find(normalize_instrument_key(meta.instrument)) ==
+          allowed_set.end()) {
+        return false;
+      }
+    }
+    if (has_exclusion && is_self_match(meta, exclude)) {
+      return false;
+    }
+    return true;
+  }
+};
+
+} // namespace
+
+std::vector<SearchResult> FaissIndexBackend::search(
+    const std::vector<std::vector<float>> &raw_query_series, int k_neighbors,
+    int window_size, const QueryFilter &filter) {
   if (raw_query_series.empty() || window_size <= 0 || k_neighbors <= 0)
     return {};
 
@@ -351,86 +405,54 @@ std::vector<SearchResult> FaissIndexBackend::search(
                          norm_window.end());
   }
 
-  // 2. Search Preparation & Adaptive Over-Fetch
+  // 2. Single-pass filtered FAISS search using IDSelector
   const faiss::idx_t ntotal = index->ntotal;
   const faiss::idx_t max_faiss_k = std::min<faiss::idx_t>(
       ntotal, static_cast<faiss::idx_t>(std::numeric_limits<int>::max()));
-  const bool has_exclusion = !trim_copy(exclude.instrument).empty();
+  const int k = static_cast<int>(
+      std::min<faiss::idx_t>(max_faiss_k, static_cast<faiss::idx_t>(k_neighbors)));
 
-  if (!has_exclusion) {
-    int k = static_cast<int>(
-        std::min<faiss::idx_t>(max_faiss_k, static_cast<faiss::idx_t>(k_neighbors)));
-    std::vector<faiss::idx_t> I(k);
-    std::vector<float> D_dist(k);
-
-    index->search(1, query_pattern.data(), k, D_dist.data(), I.data());
-
-    for (int i = 0; i < k; ++i) {
-      if (I[i] < 0) {
-        continue;
-      }
-      SearchResult res;
-      res.distance = D_dist[i];
-      res.confidence_score = compute_confidence_score(D_dist[i], (float)D);
-      res.index = static_cast<long>(I[i]);
-      if (static_cast<size_t>(I[i]) < metadata_store.size()) {
-        res.metadata = metadata_store[static_cast<size_t>(I[i])];
-      } else {
-        res.metadata = {"UNKNOWN", "UNKNOWN", "UNKNOWN"};
-      }
-      results.push_back(res);
+  const bool has_exclusion = !trim_copy(filter.exclude.instrument).empty();
+  std::unordered_set<std::string> allowed_set;
+  for (const auto &inst : filter.allowed_instruments) {
+    std::string norm = normalize_instrument_key(inst);
+    if (!norm.empty()) {
+      allowed_set.insert(std::move(norm));
     }
+  }
+  const bool has_allowlist = !filter.allowed_instruments.empty();
+  if (has_allowlist && allowed_set.empty()) {
     return results;
   }
 
-  faiss::idx_t fetch_k = std::min<faiss::idx_t>(
-      max_faiss_k,
-      static_cast<faiss::idx_t>(k_neighbors) +
-          2LL * static_cast<faiss::idx_t>(window_size) + 32LL);
+  std::vector<faiss::idx_t> I(k, -1);
+  std::vector<float> D_dist(k, 0.0f);
 
-  while (fetch_k > 0) {
-    int query_k = static_cast<int>(fetch_k);
-    std::vector<faiss::idx_t> I(query_k);
-    std::vector<float> D_dist(query_k);
+  if (!has_exclusion && !has_allowlist) {
+    index->search(1, query_pattern.data(), k, D_dist.data(), I.data());
+  } else {
+    MetadataFilterSelector selector(metadata_store, filter.exclude,
+                                    has_exclusion, allowed_set, has_allowlist);
+    faiss::SearchParameters params;
+    params.sel = &selector;
+    index->search(1, query_pattern.data(), k, D_dist.data(), I.data(), &params);
+  }
 
-    index->search(1, query_pattern.data(), query_k, D_dist.data(), I.data());
-
-    results.clear();
-    results.reserve(static_cast<size_t>(k_neighbors));
-
-    for (int i = 0; i < query_k; ++i) {
-      if (I[i] < 0) {
-        continue;
-      }
-      WindowMetadata meta;
-      if (static_cast<size_t>(I[i]) < metadata_store.size()) {
-        meta = metadata_store[static_cast<size_t>(I[i])];
-      } else {
-        meta = {"UNKNOWN", "UNKNOWN", "UNKNOWN"};
-      }
-
-      if (is_self_match(meta, exclude)) {
-        continue;
-      }
-
-      SearchResult res;
-      res.distance = D_dist[i];
-      res.confidence_score = compute_confidence_score(D_dist[i], (float)D);
-      res.index = static_cast<long>(I[i]);
-      res.metadata = std::move(meta);
-      results.push_back(std::move(res));
-
-      if (results.size() == static_cast<size_t>(k_neighbors)) {
-        break;
-      }
+  results.reserve(static_cast<size_t>(k));
+  for (int i = 0; i < k; ++i) {
+    if (I[i] < 0) {
+      continue;
     }
-
-    if (results.size() == static_cast<size_t>(k_neighbors) ||
-        fetch_k >= max_faiss_k) {
-      break;
+    SearchResult res;
+    res.distance = D_dist[i];
+    res.confidence_score = compute_confidence_score(D_dist[i], (float)D);
+    res.index = static_cast<long>(I[i]);
+    if (static_cast<size_t>(I[i]) < metadata_store.size()) {
+      res.metadata = metadata_store[static_cast<size_t>(I[i])];
+    } else {
+      res.metadata = {"UNKNOWN", "UNKNOWN", "UNKNOWN"};
     }
-
-    fetch_k = (fetch_k > max_faiss_k / 2) ? max_faiss_k : fetch_k * 2;
+    results.push_back(std::move(res));
   }
 
   return results;

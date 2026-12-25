@@ -85,10 +85,87 @@
   padding-top: 8px;
 }
 
+.sectionHeaderRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
 .sectionHeader {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.scopeGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  background: #0d1424;
+  border: 1px solid #1f2d47;
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.scopePill {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.scopePill:hover:not(:disabled) {
+  color: #f1f5f9;
+  background: rgba(99, 102, 241, 0.12);
+}
+
+.scopePillActive {
+  background: rgba(99, 102, 241, 0.22);
+  border-color: rgba(129, 140, 248, 0.45);
+  color: #e0e7ff;
+}
+
+.scopePill:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.emptyScope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #111827;
+  border: 1px solid #1f2d47;
+  border-radius: 12px;
+  padding: 16px 18px;
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.scopeResetBtn {
+  background: rgba(99, 102, 241, 0.18);
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  border-radius: 8px;
+  color: #e0e7ff;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+}
+
+.scopeResetBtn:hover {
+  background: rgba(99, 102, 241, 0.3);
 }
 
 .sectionTitle {

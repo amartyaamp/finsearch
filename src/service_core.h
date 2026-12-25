@@ -35,5 +35,9 @@ public:
     search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
            int window_size, const QueryExclusion &exclude);
 
+    std::vector<SearchResult>
+    search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
+           int window_size, const QueryFilter &filter);
+
     size_t get_total_vectors() const;
 };

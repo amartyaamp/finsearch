@@ -18,6 +18,13 @@ struct QueryExclusion {
   std::string end_date;   // Inclusive ISO "YYYY-MM-DD"
 };
 
+struct QueryFilter {
+  QueryExclusion exclude;
+  // Empty = search all indexed instruments; non-empty = restrict matches to these
+  // instruments (compared case-insensitively after trim).
+  std::vector<std::string> allowed_instruments;
+};
+
 struct SearchResult {
   float distance;
   float confidence_score; // Normalized similarity: 100% = perfect match, 0% =
@@ -53,5 +60,11 @@ public:
          int window_size, const QueryExclusion &exclude) {
     (void)exclude;
     return search(query_series, k_neighbors, window_size);
+  }
+
+  virtual std::vector<SearchResult>
+  search(const std::vector<std::vector<float>> &query_series, int k_neighbors,
+         int window_size, const QueryFilter &filter) {
+    return search(query_series, k_neighbors, window_size, filter.exclude);
   }
 };
