@@ -15,6 +15,7 @@ export interface SymbolOption {
   name: string;
   exchange: string;
   type?: string;
+  aliases?: readonly string[];
 }
 
 /** Curated Indian (NSE/BSE) & global catalog for instant 0ms type-ahead */
@@ -49,7 +50,7 @@ export const SYMBOL_CATALOG: readonly SymbolOption[] = [
   { symbol: 'TATACONSUM.NS', name: 'Tata Consumer Products', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'TATAPOWER.NS', name: 'Tata Power', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'SUNPHARMA.NS', name: 'Sun Pharmaceutical', exchange: 'NSE', type: 'EQUITY' },
-  { symbol: 'TITAN.NS', name: 'Titan Company', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TITAN.NS', name: 'Titan Company', exchange: 'NSE', type: 'EQUITY', aliases: ['Tanishq', 'Fastrack'] },
   { symbol: 'WIPRO.NS', name: 'Wipro', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'HCLTECH.NS', name: 'HCL Technologies', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'TECHM.NS', name: 'Tech Mahindra', exchange: 'NSE', type: 'EQUITY' },
@@ -76,14 +77,25 @@ export const SYMBOL_CATALOG: readonly SymbolOption[] = [
   { symbol: 'SBILIFE.NS', name: 'SBI Life Insurance', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'SHRIRAMFIN.NS', name: 'Shriram Finance', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'INDIGO.NS', name: 'InterGlobe Aviation (IndiGo)', exchange: 'NSE', type: 'EQUITY' },
-  { symbol: 'TRENT.NS', name: 'Trent', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TRENT.NS', name: 'Trent', exchange: 'NSE', type: 'EQUITY', aliases: ['Zudio', 'Westside'] },
   { symbol: 'BEL.NS', name: 'Bharat Electronics (BEL)', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'BSE.NS', name: 'BSE Ltd.', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'HAL.NS', name: 'Hindustan Aeronautics (HAL)', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'IRCTC.NS', name: 'IRCTC', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'JIOFIN.NS', name: 'Jio Financial Services', exchange: 'NSE', type: 'EQUITY' },
-  { symbol: 'ETERNAL.NS', name: 'Eternal (formerly Zomato)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ETERNAL.NS', name: 'Eternal (Zomato / Blinkit)', exchange: 'NSE', type: 'EQUITY', aliases: ['Zomato', 'Blinkit'] },
   { symbol: 'DMART.NS', name: 'Avenue Supermarts (DMart)', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'HONASA.NS', name: 'Honasa Consumer (Mamaearth)', exchange: 'NSE', type: 'EQUITY', aliases: ['Mamaearth', 'Mama Earth', 'Derma Co'] },
+  { symbol: 'NYKAA.NS', name: 'Nykaa (FSN E-Commerce)', exchange: 'NSE', type: 'EQUITY', aliases: ['Nykaa', 'FSN'] },
+  { symbol: 'PAYTM.NS', name: 'Paytm (One97 Communications)', exchange: 'NSE', type: 'EQUITY', aliases: ['Paytm', 'One 97'] },
+  { symbol: 'POLICYBZR.NS', name: 'PB Fintech (Policybazaar)', exchange: 'NSE', type: 'EQUITY', aliases: ['Policybazaar', 'Policy Bazaar', 'Paisabazaar'] },
+  { symbol: 'SWIGGY.NS', name: 'Swiggy', exchange: 'NSE', type: 'EQUITY', aliases: ['Instamart'] },
+  { symbol: 'FIRSTCRY.NS', name: 'Brainbees Solutions (FirstCry)', exchange: 'NSE', type: 'EQUITY', aliases: ['FirstCry', 'First Cry'] },
+  { symbol: 'OLAELEC.NS', name: 'Ola Electric Mobility', exchange: 'NSE', type: 'EQUITY', aliases: ['Ola Electric', 'Ola'] },
+  { symbol: 'DELHIVERY.NS', name: 'Delhivery', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'NAUKRI.NS', name: 'Info Edge (Naukri)', exchange: 'NSE', type: 'EQUITY', aliases: ['Naukri', '99acres', 'Jeevansathi'] },
+  { symbol: 'JUBLFOOD.NS', name: "Jubilant FoodWorks (Domino's)", exchange: 'NSE', type: 'EQUITY', aliases: ['Dominos', "Domino's"] },
+  { symbol: 'KALYANKJIL.NS', name: 'Kalyan Jewellers', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'PIDILITIND.NS', name: 'Pidilite Industries', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'DLF.NS', name: 'DLF Limited', exchange: 'NSE', type: 'EQUITY' },
   { symbol: 'VEDL.NS', name: 'Vedanta', exchange: 'NSE', type: 'EQUITY' },

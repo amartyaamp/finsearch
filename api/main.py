@@ -705,6 +705,9 @@ def search_symbols(
         symbol = str(quote.get("symbol") or "").strip()
         if not symbol or symbol in seen:
             continue
+        # Skip NSE block-deal / special-settlement series (e.g. HONASA-BL.NS)
+        if symbol.upper().endswith(("-BL.NS", "-BE.NS")):
+            continue
         quote_type = str(quote.get("quoteType") or "").upper()
         if quote_type and quote_type not in _ALLOWED_QUOTE_TYPES:
             continue

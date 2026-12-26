@@ -28,22 +28,42 @@ interface Props {
 function filterLocalCatalog(query: string): SymbolOption[] {
   const q = query.trim().toLowerCase();
   if (!q) return [...POPULAR_SYMBOLS];
+  const qCompact = q.replace(/\s+/g, '');
 
   const scored: { score: number; item: SymbolOption }[] = [];
   for (const item of SYMBOL_CATALOG) {
     const sym = item.symbol.toLowerCase();
     const symBase = sym.replace(/^\^/, '').replace(/\.(ns|bo)$/, '');
     const name = item.name.toLowerCase();
+    const nameCompact = name.replace(/\s+/g, '');
+    const aliases = (item.aliases ?? []).map((a) => a.toLowerCase());
+    const aliasesCompact = aliases.map((a) => a.replace(/\s+/g, ''));
 
-    if (sym === q || symBase === q) {
+    if (
+      sym === q ||
+      symBase === q ||
+      aliases.includes(q) ||
+      aliasesCompact.includes(qCompact)
+    ) {
       scored.push({ score: 0, item });
-    } else if (symBase.startsWith(q) || sym.startsWith(q)) {
+    } else if (
+      symBase.startsWith(q) ||
+      sym.startsWith(q) ||
+      aliases.some((a) => a.startsWith(q)) ||
+      aliasesCompact.some((a) => a.startsWith(qCompact))
+    ) {
       scored.push({ score: 1, item });
-    } else if (name.startsWith(q)) {
+    } else if (name.startsWith(q) || nameCompact.startsWith(qCompact)) {
       scored.push({ score: 2, item });
     } else if (name.split(/[\s&()/-]+/).some((word) => word.startsWith(q))) {
       scored.push({ score: 3, item });
-    } else if (sym.includes(q) || name.includes(q)) {
+    } else if (
+      sym.includes(q) ||
+      name.includes(q) ||
+      nameCompact.includes(qCompact) ||
+      aliases.some((a) => a.includes(q)) ||
+      aliasesCompact.some((a) => a.includes(qCompact))
+    ) {
       scored.push({ score: 4, item });
     }
   }
