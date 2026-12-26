@@ -1,142 +1,308 @@
-/* page.module.css */
+/* page.module.css — Sample 1 minimalist layout */
 
 .main {
   min-height: 100vh;
-  max-width: 1280px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 0 24px 72px;
-}
-
-/* ── Hero ───────────────────────────────────────────── */
-.hero {
+  padding: 18px 20px 56px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 20px;
-  padding: 52px 0 36px;
-  text-align: center;
+  gap: 16px;
 }
 
-.heroBadge {
-  display: inline-flex;
+/* ── Search + Scope Bar ──────────────────────────────── */
+.searchSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scopeBarRow {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  background: rgba(99, 102, 241, 0.1);
-  border: 1px solid rgba(99, 102, 241, 0.3);
-  border-radius: 20px;
-  padding: 5px 14px;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.03em;
-  color: #818cf8;
-  max-width: 100%;
 }
 
-.heroBadgeDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: #6366f1;
-  box-shadow: 0 0 8px rgba(99, 102, 241, 0.8);
-  animation: pulse 2s infinite;
+.scopeTabs {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  gap: 6px;
+  flex: 1;
+  min-width: 260px;
 }
 
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-.heroTitle {
-  font-size: clamp(28px, 5vw, 52px);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.12;
-  color: #f1f5f9;
-  max-width: 760px;
-}
-
-.heroAccent {
-  background: linear-gradient(135deg, #6366f1, #a78bfa);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.heroSubtitle {
-  font-size: 16px;
-  color: #94a3b8;
-  max-width: 580px;
-  line-height: 1.65;
-}
-
-/* ── Error ──────────────────────────────────────────── */
-.errorWrapper {
-  max-width: 760px;
-  margin: 0 auto 24px;
-  width: 100%;
-}
-
-/* ── Results section ─────────────────────────────────── */
-.results {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding-top: 8px;
-}
-
-.sectionHeaderRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 16px;
-}
-
-.sectionHeader {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.scopeGroup {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  background: #0d1424;
+.scopeBtn {
+  background: #111827;
   border: 1px solid #1f2d47;
-  border-radius: 999px;
-  padding: 3px;
+  border-radius: 10px;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
-.scopePill {
-  background: transparent;
-  border: 1px solid transparent;
+.scopeBtn:hover:not(:disabled) {
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+.scopeBtnActive {
+  background: rgba(99, 102, 241, 0.2);
+  border-color: #818cf8;
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.18);
+}
+
+.scopeBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sectorBadge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
   border-radius: 999px;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #34d399;
+}
+
+.gearBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #111827;
+  border: 1px solid #1f2d47;
+  border-radius: 10px;
   color: #94a3b8;
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
-  padding: 5px 12px;
+  font-family: 'JetBrains Mono', monospace;
+  padding: 10px 13px;
   white-space: nowrap;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  transition: border-color 0.15s, color 0.15s;
 }
 
-.scopePill:hover:not(:disabled) {
+.gearBtn:hover,
+.gearBtnOpen {
+  border-color: #818cf8;
   color: #f1f5f9;
-  background: rgba(99, 102, 241, 0.12);
 }
 
-.scopePillActive {
-  background: rgba(99, 102, 241, 0.22);
-  border-color: rgba(129, 140, 248, 0.45);
-  color: #e0e7ff;
+.chevronOpen {
+  transform: rotate(180deg);
+  transition: transform 0.15s;
 }
 
-.scopePill:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
+.fallbackCue {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #94a3b8;
+  padding: 0 2px;
+}
+
+.fallbackDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+  flex-shrink: 0;
+}
+
+/* ── Collapsible ⚙ Settings Panel ────────────────────── */
+.settingsPanel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.sliderField {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sliderHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.sliderLabel {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.sliderValue {
+  font-size: 13px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  color: #818cf8;
+}
+
+.slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    #6366f1 0%,
+    #6366f1 var(--pct, 50%),
+    #1f2d47 var(--pct, 50%),
+    #1f2d47 100%
+  );
+  cursor: pointer;
+  outline: none;
+}
+
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.3);
+  cursor: pointer;
+}
+
+.slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #6366f1;
+  border: none;
+  cursor: pointer;
+}
+
+/* ── Error ───────────────────────────────────────────── */
+.errorWrapper {
+  width: 100%;
+}
+
+/* ── Results ─────────────────────────────────────────── */
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chartSection {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #1f2d47;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0d1424;
+}
+
+.chartHeaderBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  background: #0a0e1a;
+  border-bottom: 1px solid #1f2d47;
+  padding: 8px 12px;
+}
+
+.tabs {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+  padding: 6px 12px;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  background: #111827;
+  color: #cbd5e1;
+}
+
+.tabActive {
+  background: #111827;
+  color: #818cf8;
+  border-color: #1f2d47;
+}
+
+.kpiStrip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-family: 'JetBrains Mono', monospace;
+  color: #94a3b8;
+}
+
+.kpiPill {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #1f2d47;
+  border-radius: 7px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.kpiPill strong {
+  color: #e2e8f0;
+}
+
+.updatingTag {
+  font-size: 11px;
+  color: #818cf8;
+  padding: 2px 6px;
+}
+
+.textPos { color: #10b981 !important; }
+.textNeg { color: #ef4444 !important; }
+
+/* Remove double border on inner chart wrapper */
+.chartSection > div:last-child {
+  border: none;
+  border-radius: 0;
+}
+
+/* ── Match cards ─────────────────────────────────────── */
+.matchSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .emptyScope {
@@ -148,7 +314,7 @@
   background: #111827;
   border: 1px solid #1f2d47;
   border-radius: 12px;
-  padding: 16px 18px;
+  padding: 14px 16px;
   font-size: 13px;
   color: #94a3b8;
 }
@@ -168,249 +334,58 @@
   background: rgba(99, 102, 241, 0.3);
 }
 
-.sectionTitle {
-  font-size: 24px;
-  font-weight: 700;
-  color: #f1f5f9;
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.sectionSymbol {
-  font-size: 13px;
-  font-weight: 600;
-  font-family: 'JetBrains Mono', monospace;
-  color: #818cf8;
-  background: rgba(99, 102, 241, 0.12);
-  border: 1px solid rgba(99, 102, 241, 0.25);
-  border-radius: 6px;
-  padding: 2px 8px;
-}
-
-.sectionSubtitle {
-  font-size: 14px;
-  color: #94a3b8;
-}
-
-/* ── Outcome summary banner ──────────────────────────── */
-.summaryBanner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px 20px;
-  background: linear-gradient(135deg, rgba(17, 24, 39, 0.95), rgba(15, 23, 42, 0.95));
-  border: 1px solid #1f2d47;
-  border-radius: 14px;
-  padding: 16px 20px;
-}
-
-.summaryMain {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex: 1;
-  min-width: 260px;
-}
-
-.summaryTextWrap {
-  min-width: 0;
-}
-
-.summaryIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-
-.summaryIconPos {
-  background: rgba(16, 185, 129, 0.14);
-  color: #10b981;
-  border: 1px solid rgba(16, 185, 129, 0.3);
-}
-
-.summaryIconNeg {
-  background: rgba(239, 68, 68, 0.14);
-  color: #ef4444;
-  border: 1px solid rgba(239, 68, 68, 0.3);
-}
-
-.summaryHeadline {
-  font-size: 15px;
-  color: #e2e8f0;
-  line-height: 1.4;
-}
-
-.summaryHeadline strong {
-  color: #fff;
-}
-
-.summaryNote {
-  font-size: 12px;
-  color: #64748b;
-  margin-top: 2px;
-}
-
-.summaryStats {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  flex-wrap: wrap;
-}
-
-.summaryStat {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-}
-
-.summaryStatLabel {
+.footerDisclaimer {
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #64748b;
+  color: #475569;
+  text-align: center;
+  padding-top: 4px;
 }
 
-.summaryStatValue {
-  font-size: 17px;
-  font-weight: 700;
-  font-family: 'JetBrains Mono', monospace;
-}
-
-.textPos { color: #10b981; }
-.textNeg { color: #ef4444; }
-
-/* ── Chart section ───────────────────────────────────── */
-.chartSection {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  border: 1px solid #1f2d47;
-  border-radius: 14px;
-  overflow: hidden;
-}
-
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  background: #0a0e1a;
-  border-bottom: 1px solid #1f2d47;
-  padding: 8px 12px;
-  gap: 4px;
-}
-
-.tab {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  color: #64748b;
-  padding: 7px 14px;
-  transition: background 0.15s, color 0.15s;
-}
-
-.tab:hover {
-  background: #111827;
-  color: #94a3b8;
-}
-
-.tab.tabActive {
-  background: #111827;
-  color: #818cf8;
-  border-color: #1f2d47;
-}
-
-/* Remove border for non-fullscreen inner chart so chartSection border is the only one */
-.chartSection > div:last-child:not([class*='wrapperFullscreen']) {
-  border: none;
-  border-radius: 0;
-}
-
-/* ── Match cards ─────────────────────────────────────── */
-.matchSection {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.matchHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.matchTitle {
-  font-size: 16px;
-  font-weight: 600;
-  color: #e2e8f0;
-  letter-spacing: 0.02em;
-}
-
-.matchHint {
-  font-size: 12px;
-  color: #64748b;
-}
-
-/* ── Mobile breakpoints ──────────────────────────────── */
+/* ── Mobile (375px–640px) ────────────────────────────── */
 @media (max-width: 640px) {
   .main {
-    padding: 0 14px 56px;
+    padding: 12px 12px 44px;
+    gap: 12px;
   }
 
-  .hero {
-    gap: 16px;
-    padding: 32px 0 24px;
+  .scopeTabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-width: 100%;
+    gap: 4px;
   }
 
-  .heroBadge {
-    font-size: 11px;
-    padding: 4px 11px;
+  .scopeBtn {
+    font-size: 11.5px;
+    padding: 9px 6px;
+    gap: 4px;
+    flex-wrap: wrap;
   }
 
-  .heroSubtitle {
-    font-size: 14px;
+  .sectorBadge {
+    font-size: 9px;
+    padding: 1px 5px;
   }
 
-  .sectionTitle {
-    font-size: 20px;
+  .gearBtn {
+    width: 100%;
+    padding: 8px 12px;
   }
 
-  .summaryBanner {
-    padding: 14px;
+  .settingsPanel {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .chartHeaderBar {
+    padding: 8px 10px;
   }
 
   .tab {
     font-size: 12px;
-    padding: 6px 10px;
-  }
-}
-
-@media (max-width: 480px) {
-  .summaryMain {
-    min-width: 0;
+    padding: 5px 10px;
   }
 
-  .summaryStats {
-    width: 100%;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .summaryStat {
-    align-items: flex-start;
+  .kpiStrip {
+    font-size: 11px;
   }
 }

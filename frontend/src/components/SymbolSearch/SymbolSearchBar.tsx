@@ -19,6 +19,7 @@ import styles from './SymbolSearchBar.module.css';
 
 interface Props {
   value: string;
+  activeSymbol?: string;
   onChange: (value: string) => void;
   onSubmit: (symbol: string) => void;
   isLoading?: boolean;
@@ -51,7 +52,13 @@ function filterLocalCatalog(query: string): SymbolOption[] {
   return scored.slice(0, 8).map((s) => s.item);
 }
 
-export function SymbolSearchBar({ value, onChange, onSubmit, isLoading = false }: Props) {
+export function SymbolSearchBar({
+  value,
+  activeSymbol = '',
+  onChange,
+  onSubmit,
+  isLoading = false,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [remoteResults, setRemoteResults] = useState<SymbolOption[]>([]);
@@ -259,19 +266,22 @@ export function SymbolSearchBar({ value, onChange, onSubmit, isLoading = false }
       {/* One-click try chips */}
       <div className={styles.quickRow} aria-label="Quick example stocks">
         <span className={styles.quickLabel}>
-          <Sparkles size={12} /> Try:
+          <Sparkles size={11} /> Try:
         </span>
-        {QUICK_TRY_SYMBOLS.map((item) => (
-          <button
-            key={item.symbol}
-            type="button"
-            className={styles.quickChip}
-            onClick={() => handleSelect(item.symbol)}
-            disabled={isLoading}
-          >
-            {item.name}
-          </button>
-        ))}
+        {QUICK_TRY_SYMBOLS.map((item) => {
+          const isActive = activeSymbol.toUpperCase() === item.symbol.toUpperCase();
+          return (
+            <button
+              key={item.symbol}
+              type="button"
+              className={`${styles.quickChip} ${isActive ? styles.quickChipActive : ''}`}
+              onClick={() => handleSelect(item.symbol)}
+              disabled={isLoading}
+            >
+              {item.name}
+            </button>
+          );
+        })}
       </div>
 
       {open && (

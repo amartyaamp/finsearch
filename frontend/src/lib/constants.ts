@@ -7,6 +7,7 @@
 export const DEFAULT_WINDOW_SIZE = 60;
 export const DEFAULT_K_NEIGHBORS = 5;
 export const DEFAULT_OUTCOME_DAYS = 20;
+export const DEFAULT_DEMO_SYMBOL = 'HDFCBANK.NS';
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE ?? '/api/backend';
 
 export interface SymbolOption {
@@ -99,12 +100,12 @@ export const SYMBOL_CATALOG: readonly SymbolOption[] = [
 
 /** One-click sample chips shown beneath the search bar */
 export const QUICK_TRY_SYMBOLS: readonly SymbolOption[] = [
+  { symbol: 'HDFCBANK.NS', name: 'HDFC Bank', exchange: 'NSE' },
+  { symbol: 'MARUTI.NS', name: 'Maruti', exchange: 'NSE' },
   { symbol: '^NSEI', name: 'Nifty 50', exchange: 'NSE INDEX' },
   { symbol: '^NSEBANK', name: 'Bank Nifty', exchange: 'NSE INDEX' },
   { symbol: 'RELIANCE.NS', name: 'Reliance', exchange: 'NSE' },
-  { symbol: 'HDFCBANK.NS', name: 'HDFC Bank', exchange: 'NSE' },
   { symbol: 'TCS.NS', name: 'TCS', exchange: 'NSE' },
-  { symbol: 'HAL.NS', name: 'HAL', exchange: 'NSE' },
 ] as const;
 
 /** Popular NSE / BSE / US symbols shown when input is empty */

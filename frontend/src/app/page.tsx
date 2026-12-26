@@ -1,17 +1,17 @@
 'use client';
 // ============================================================
 // src/app/page.tsx
-// Root page — composes all feature components into the
-// FinSearch dashboard. All data-fetching logic lives here;
-// child components stay purely presentational.
+// Sample 1 Minimalist Layout — compact Google-style search bar,
+// bold 3-tab Match Scope bar (Same Sector default with smart
+// fallback for external tickers), collapsible ⚙ settings,
+// inline chart KPIs, and auto-loaded HDFC Bank first-visit demo.
 // ============================================================
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import axios from 'axios';
-import { BarChart2, GitBranch, TrendingUp, TrendingDown } from 'lucide-react';
+import { BarChart2, GitBranch, SlidersHorizontal, ChevronDown } from 'lucide-react';
 
 import { SymbolSearchBar } from '@/components/SymbolSearch/SymbolSearchBar';
-import { SearchControls } from '@/components/SymbolSearch/SearchControls';
 import { CandlestickChart } from '@/components/Chart/CandlestickChart';
 import { PatternOverlayChart } from '@/components/Chart/PatternOverlayChart';
 import { MatchCardList } from '@/components/MatchCard/MatchCardList';
@@ -28,6 +28,7 @@ import {
   type SearchMatch,
 } from '@/lib/api';
 import {
+  DEFAULT_DEMO_SYMBOL,
   DEFAULT_WINDOW_SIZE,
   DEFAULT_K_NEIGHBORS,
   DEFAULT_OUTCOME_DAYS,
@@ -68,22 +69,22 @@ function formatSearchError(symbol: string, err: unknown): string {
 }
 
 export default function HomePage() {
-  // ── Form state ────────────────────────────────────────
-  const [symbol, setSymbol] = useState('');
+  // ── Form & filter state ───────────────────────────────
+  const [symbol, setSymbol] = useState(DEFAULT_DEMO_SYMBOL);
   const windowSize = DEFAULT_WINDOW_SIZE;
   const [kNeighbors, setKNeighbors] = useState(DEFAULT_K_NEIGHBORS);
   const [outcomeDays, setOutcomeDays] = useState(DEFAULT_OUTCOME_DAYS);
+  const [matchScope, setMatchScope] = useState<MatchScope>('same_sector');
 
-  // Track parameters used for the currently displayed results
-  const [matchScope, setMatchScope] = useState<MatchScope>('all');
   const [lastSearchedK, setLastSearchedK] = useState(DEFAULT_K_NEIGHBORS);
   const [lastSearchedOutcomeDays, setLastSearchedOutcomeDays] = useState(DEFAULT_OUTCOME_DAYS);
-  const [lastSearchedScope, setLastSearchedScope] = useState<MatchScope>('all');
+  const [lastSearchedScope, setLastSearchedScope] = useState<MatchScope>('same_sector');
 
-  // Indexed universe metadata from /health (for sector & same-stock scope availability)
+  // Indexed universe metadata from /health
   const [indexedInstruments, setIndexedInstruments] = useState<Set<string>>(new Set());
   const [instrumentSectors, setInstrumentSectors] = useState<Record<string, string>>({});
-  const [activeSector, setActiveSector] = useState<string | null>(null);
+  const [activeSector, setActiveSector] = useState<string | null>('Banking');
+  const [autoFallbackExternal, setAutoFallbackExternal] = useState(false);
 
   // ── Data state (searchOhlcv decoupled from priceChartBars) ─
   const [searchOhlcv, setSearchOhlcv] = useState<OHLCVBar[]>([]);
@@ -92,23 +93,122 @@ export default function HomePage() {
   const [isPriceChartLoading, setIsPriceChartLoading] = useState(false);
   const [priceChartError, setPriceChartError] = useState<string | null>(null);
   const [matches, setMatches] = useState<SearchMatch[]>([]);
-  const [activeSymbol, setActiveSymbol] = useState<string>('');
+  const [activeSymbol, setActiveSymbol] = useState<string>(DEFAULT_DEMO_SYMBOL);
 
   // ── UI state ──────────────────────────────────────────
-  const [isSearching, setIsSearching] = useState(false);
+  const [isSearching, setIsSearching] = useState(true);
   const [isUpdatingMatches, setIsUpdatingMatches] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('overlay');
   const [selectedMatchIdx, setSelectedMatchIdx] = useState<number | null>(null);
 
-  const resultsRef = useRef<HTMLDivElement>(null);
   const searchSeqRef = useRef(0);
   const priceSeqRef = useRef(0);
   const priceAbortRef = useRef<AbortController | null>(null);
   const ohlcvCacheRef = useRef<Map<string, OHLCVBar[]>>(new Map());
+  const instrumentSectorsRef = useRef<Record<string, string>>({});
+  const hasBootstrappedRef = useRef(false);
 
   useEffect(() => {
+    instrumentSectorsRef.current = instrumentSectors;
+  }, [instrumentSectors]);
+
+  // ── Search handler (smart Same Sector default + auto-fallback for external tickers) ─
+  const runSearch = useCallback(
+    async (sym: string, explicitScope?: MatchScope) => {
+      const cleanedSym = sym.trim().toUpperCase();
+      if (!cleanedSym) return;
+      const seq = ++searchSeqRef.current;
+
+      // Cancel any in-flight Price Chart timeframe request from a prior symbol/period
+      priceAbortRef.current?.abort();
+      priceSeqRef.current += 1;
+      setIsPriceChartLoading(false);
+      setPriceChartError(null);
+      setPricePeriod('1y');
+
+      const knownSectors = instrumentSectorsRef.current;
+      const sectorsLoaded = Object.keys(knownSectors).length > 0;
+      const knownSector = knownSectors[cleanedSym] ?? null;
+
+      // Smart default: Same Sector for indexed symbols; All Nifty 50 for external tickers
+      let targetScope: MatchScope;
+      let fellBack = false;
+      if (explicitScope) {
+        targetScope = explicitScope;
+      } else if (sectorsLoaded && !knownSector) {
+        targetScope = 'all';
+        fellBack = true;
+      } else {
+        targetScope = 'same_sector';
+      }
+
+      setError(null);
+      setMatches([]);
+      setSelectedMatchIdx(null);
+      setMatchScope(targetScope);
+      setLastSearchedScope(targetScope);
+      setAutoFallbackExternal(fellBack);
+      setActiveSector(knownSector);
+      setIsSearching(true);
+      setIsUpdatingMatches(false);
+      setActiveSymbol(cleanedSym);
+      setActiveTab('overlay');
+
+      try {
+        const [ohlcvData, initialSearchRes] = await Promise.all([
+          fetchOHLCV(cleanedSym, undefined, undefined, '1y'),
+          searchSymbol(cleanedSym, windowSize, kNeighbors, outcomeDays, targetScope),
+        ]);
+        if (seq !== searchSeqRef.current) return;
+
+        let finalRes = initialSearchRes;
+        let finalScope = targetScope;
+
+        // If /health wasn't loaded yet and Same Sector returned no sector for an external ticker,
+        // transparently fall back to All Nifty 50 with a subtle cue.
+        if (
+          !explicitScope &&
+          targetScope === 'same_sector' &&
+          !initialSearchRes.sector &&
+          initialSearchRes.results.length === 0
+        ) {
+          finalScope = 'all';
+          fellBack = true;
+          finalRes = await searchSymbol(cleanedSym, windowSize, kNeighbors, outcomeDays, 'all');
+          if (seq !== searchSeqRef.current) return;
+        }
+
+        ohlcvCacheRef.current.set(`${cleanedSym}|1y`, ohlcvData);
+        setSearchOhlcv(ohlcvData);
+        setPriceChartBars(ohlcvData);
+        setMatches(finalRes.results);
+        setActiveSector(finalRes.sector ?? knownSector ?? null);
+        setMatchScope(finalScope);
+        setLastSearchedScope(finalScope);
+        setAutoFallbackExternal(fellBack);
+        setLastSearchedK(kNeighbors);
+        setLastSearchedOutcomeDays(outcomeDays);
+      } catch (err: unknown) {
+        if (seq !== searchSeqRef.current) return;
+        setSearchOhlcv([]);
+        setPriceChartBars([]);
+        setMatches([]);
+        setError(formatSearchError(cleanedSym, err));
+      } finally {
+        if (seq === searchSeqRef.current) {
+          setIsSearching(false);
+        }
+      }
+    },
+    [windowSize, kNeighbors, outcomeDays],
+  );
+
+  // ── Bootstrap: fetch /health sectors + auto-load HDFC Bank on first visit ──
+  useEffect(() => {
     let active = true;
+
     fetchHealth()
       .then((data) => {
         if (!active) return;
@@ -118,71 +218,23 @@ export default function HomePage() {
         for (const [k, v] of Object.entries(data.instrument_sectors ?? {})) {
           normalizedSectors[k.toUpperCase()] = v;
         }
+        instrumentSectorsRef.current = normalizedSectors;
         setInstrumentSectors(normalizedSectors);
       })
       .catch(() => {
-        // Non-blocking: Navbar already displays offline indicator
+        // Non-blocking: Navbar already reflects offline status
       });
+
+    if (!hasBootstrappedRef.current) {
+      hasBootstrappedRef.current = true;
+      runSearch(DEFAULT_DEMO_SYMBOL, 'same_sector');
+    }
+
     return () => {
       active = false;
       priceAbortRef.current?.abort();
     };
-  }, []);
-
-  // ── Search handler ────────────────────────────────────
-  const handleSearch = useCallback(async (sym: string) => {
-    if (!sym) return;
-    const seq = ++searchSeqRef.current;
-
-    // Cancel any in-flight Price Chart timeframe request from a prior symbol/period
-    priceAbortRef.current?.abort();
-    priceSeqRef.current += 1;
-    setIsPriceChartLoading(false);
-    setPriceChartError(null);
-    setPricePeriod('1y');
-
-    setError(null);
-    setMatches([]);
-    setSelectedMatchIdx(null);
-    setMatchScope('all');
-    setLastSearchedScope('all');
-    setActiveSector(instrumentSectors[sym.toUpperCase()] ?? null);
-    setIsSearching(true);
-    setIsUpdatingMatches(false);
-    setActiveSymbol(sym);
-    setActiveTab('overlay');
-
-    try {
-      const [ohlcvData, searchRes] = await Promise.all([
-        fetchOHLCV(sym, undefined, undefined, '1y'),
-        searchSymbol(sym, windowSize, kNeighbors, outcomeDays, 'all'),
-      ]);
-      if (seq !== searchSeqRef.current) return;
-
-      ohlcvCacheRef.current.set(`${sym.toUpperCase()}|1y`, ohlcvData);
-      setSearchOhlcv(ohlcvData);
-      setPriceChartBars(ohlcvData);
-      setMatches(searchRes.results);
-      if (searchRes.sector !== undefined) {
-        setActiveSector(searchRes.sector);
-      }
-      setLastSearchedK(kNeighbors);
-      setLastSearchedOutcomeDays(outcomeDays);
-      setLastSearchedScope('all');
-
-      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
-    } catch (err: unknown) {
-      if (seq !== searchSeqRef.current) return;
-      setSearchOhlcv([]);
-      setPriceChartBars([]);
-      setMatches([]);
-      setError(formatSearchError(sym, err));
-    } finally {
-      if (seq === searchSeqRef.current) {
-        setIsSearching(false);
-      }
-    }
-  }, [windowSize, kNeighbors, outcomeDays, instrumentSectors]);
+  }, [runSearch]);
 
   // ── Price Chart timeframe switcher (decoupled from queryBars) ─
   const handlePeriodChange = useCallback(
@@ -235,7 +287,7 @@ export default function HomePage() {
     [activeSymbol],
   );
 
-  // ── Live-update matches when sliders or scope change after a search ──
+  // ── Live-update matches when scope or ⚙ sliders change ──
   useEffect(() => {
     if (!activeSymbol || searchOhlcv.length === 0 || isSearching) return;
     if (
@@ -295,7 +347,6 @@ export default function HomePage() {
   ]);
 
   // ── Derived data ──────────────────────────────────────
-  // Strictly derived from search-time 1y bars; unaffected by Price Chart timeframe switching
   const queryBars = useMemo(
     () => searchOhlcv.slice(-windowSize),
     [searchOhlcv, windowSize],
@@ -324,13 +375,13 @@ export default function HomePage() {
   }, [matches]);
 
   const activeFriendlyName = activeSymbol ? getInstrumentDisplayName(activeSymbol) : '';
-  const showActiveRawTicker =
-    Boolean(activeSymbol) &&
-    activeFriendlyName.toUpperCase() !== activeSymbol.toUpperCase();
-  const isSymbolIndexed =
-    Boolean(activeSymbol) && indexedInstruments.has(activeSymbol.toUpperCase());
   const resolvedSector =
     activeSector ?? (activeSymbol ? (instrumentSectors[activeSymbol.toUpperCase()] ?? null) : null);
+  const isSymbolIndexed =
+    Boolean(activeSymbol) &&
+    (indexedInstruments.size === 0
+      ? Boolean(resolvedSector)
+      : indexedInstruments.has(activeSymbol.toUpperCase()));
   const canFilterSameSector = Boolean(resolvedSector);
   const canFilterSameStock = isSymbolIndexed;
 
@@ -339,42 +390,144 @@ export default function HomePage() {
     setActiveTab('overlay');
   }, []);
 
+  const handleScopeClick = useCallback((nextScope: MatchScope) => {
+    setAutoFallbackExternal(false);
+    setMatchScope(nextScope);
+  }, []);
+
+  const kPct = ((kNeighbors - 1) / (10 - 1)) * 100;
+  const dPct = ((outcomeDays - 5) / (60 - 5)) * 100;
+
   return (
     <>
       <Navbar />
 
       <main className={styles.main}>
-        {/* ── Hero section ── */}
-        <section className={styles.hero}>
-          <div className={styles.heroBadge}>
-            <span className={styles.heroBadgeDot} />
-            Time-Series Similarity Search · 5Y Nifty 50 &amp; Bank Nifty
-          </div>
-          <h1 className={styles.heroTitle}>
-            Reverse search for&nbsp;
-            <span className={styles.heroAccent}>stock charts</span>
-          </h1>
-          <p className={styles.heroSubtitle}>
-            Retrieve the closest {windowSize}-day historical price &amp; volume windows across
-            Nifty 50 — and inspect how they played out.
-          </p>
-
-          {/* ── Search bar ── */}
+        {/* ── Compact Search Bar + 1-line Try Chips ── */}
+        <section className={styles.searchSection}>
           <SymbolSearchBar
             value={symbol}
+            activeSymbol={activeSymbol}
             onChange={setSymbol}
-            onSubmit={handleSearch}
+            onSubmit={(sym) => runSearch(sym)}
             isLoading={isSearching}
           />
 
-          {/* ── Parameter controls ── */}
-          <SearchControls
-            windowSize={windowSize}
-            kNeighbors={kNeighbors}
-            outcomeDays={outcomeDays}
-            onKNeighborsChange={setKNeighbors}
-            onOutcomeDaysChange={setOutcomeDays}
-          />
+          {/* ── Prominent 3-Tab Scope Bar + Compact ⚙ Popover Toggle ── */}
+          <div className={styles.scopeBarRow}>
+            <div
+              className={styles.scopeTabs}
+              role="group"
+              aria-label="Match scope"
+            >
+              <button
+                type="button"
+                className={`${styles.scopeBtn} ${matchScope === 'same_sector' ? styles.scopeBtnActive : ''}`}
+                onClick={() => handleScopeClick('same_sector')}
+                disabled={!canFilterSameSector}
+                title={
+                  canFilterSameSector
+                    ? `Match against ${resolvedSector} sector stocks`
+                    : 'Sector filter available for Nifty 50 stocks'
+                }
+              >
+                <span>Same Sector</span>
+                {resolvedSector && (
+                  <span className={styles.sectorBadge}>{resolvedSector}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`${styles.scopeBtn} ${matchScope === 'same_stock' ? styles.scopeBtnActive : ''}`}
+                onClick={() => handleScopeClick('same_stock')}
+                disabled={!canFilterSameStock}
+                title={
+                  canFilterSameStock
+                    ? `Match only against ${activeFriendlyName}'s own past history`
+                    : 'Same-stock history available for Nifty 50 stocks'
+                }
+              >
+                Same Stock
+              </button>
+
+              <button
+                type="button"
+                className={`${styles.scopeBtn} ${matchScope === 'all' ? styles.scopeBtnActive : ''}`}
+                onClick={() => handleScopeClick('all')}
+              >
+                All Nifty 50
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className={`${styles.gearBtn} ${settingsOpen ? styles.gearBtnOpen : ''}`}
+              onClick={() => setSettingsOpen((prev) => !prev)}
+              aria-expanded={settingsOpen}
+              aria-controls="finsearch-settings-panel"
+              title="Adjust match count and outcome horizon"
+            >
+              <SlidersHorizontal size={13} />
+              <span>{kNeighbors} · {outcomeDays}d</span>
+              <ChevronDown size={13} className={settingsOpen ? styles.chevronOpen : ''} />
+            </button>
+          </div>
+
+          {/* Subtle external-ticker fallback cue */}
+          {autoFallbackExternal && activeSymbol && !isSearching && (
+            <div className={styles.fallbackCue}>
+              <span className={styles.fallbackDot} />
+              <span>
+                Showing All Nifty 50 · external ticker ({activeSymbol} isn&apos;t in indexed sectors)
+              </span>
+            </div>
+          )}
+
+          {/* Compact ⚙ Settings Popover */}
+          {settingsOpen && (
+            <div id="finsearch-settings-panel" className={styles.settingsPanel}>
+              <div className={styles.sliderField}>
+                <div className={styles.sliderHeader}>
+                  <label htmlFor="k-neighbors-slider" className={styles.sliderLabel}>
+                    Top Matches
+                  </label>
+                  <span className={styles.sliderValue}>{kNeighbors}</span>
+                </div>
+                <input
+                  id="k-neighbors-slider"
+                  type="range"
+                  min={1}
+                  max={10}
+                  step={1}
+                  value={kNeighbors}
+                  onChange={(e) => setKNeighbors(Number(e.target.value))}
+                  className={styles.slider}
+                  style={{ '--pct': `${kPct}%` } as React.CSSProperties}
+                />
+              </div>
+
+              <div className={styles.sliderField}>
+                <div className={styles.sliderHeader}>
+                  <label htmlFor="outcome-days-slider" className={styles.sliderLabel}>
+                    Outcome Window
+                  </label>
+                  <span className={styles.sliderValue}>{outcomeDays}d later</span>
+                </div>
+                <input
+                  id="outcome-days-slider"
+                  type="range"
+                  min={5}
+                  max={60}
+                  step={5}
+                  value={outcomeDays}
+                  onChange={(e) => setOutcomeDays(Number(e.target.value))}
+                  className={styles.slider}
+                  style={{ '--pct': `${dPct}%` } as React.CSSProperties}
+                />
+              </div>
+            </div>
+          )}
         </section>
 
         {/* ── Error ── */}
@@ -384,160 +537,77 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* ── Results ── */}
+        {/* ── Chart + Inline KPIs ── */}
         {(searchOhlcv.length > 0 || isSearching) && (
-          <section ref={resultsRef} className={styles.results}>
-            {/* Section header + minimal 3-pill scope filter */}
-            {activeSymbol && (
-              <div className={styles.sectionHeaderRow}>
-                <div className={styles.sectionHeader}>
-                  <h2 className={styles.sectionTitle}>
-                    <span>{activeFriendlyName}</span>
-                    {showActiveRawTicker && (
-                      <span className={styles.sectionSymbol}>{activeSymbol}</span>
-                    )}
-                  </h2>
-                  <p className={styles.sectionSubtitle}>
-                    {matches.length} historical match{matches.length !== 1 ? 'es' : ''} ·{' '}
-                    {lastSearchedScope === 'same_stock'
-                      ? `${activeFriendlyName} history`
-                      : lastSearchedScope === 'same_sector' && resolvedSector
-                        ? `${resolvedSector} sector`
-                        : 'All Nifty 50 & Bank Nifty'}
-                    {isUpdatingMatches && ' · Updating…'}
-                  </p>
-                </div>
-
-                <div
-                  className={styles.scopeGroup}
-                  role="group"
-                  aria-label="Match universe scope"
-                >
-                  <button
-                    type="button"
-                    className={`${styles.scopePill} ${matchScope === 'all' ? styles.scopePillActive : ''}`}
-                    onClick={() => setMatchScope('all')}
-                  >
-                    All
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.scopePill} ${matchScope === 'same_sector' ? styles.scopePillActive : ''}`}
-                    onClick={() => setMatchScope('same_sector')}
-                    disabled={!canFilterSameSector}
-                    title={
-                      canFilterSameSector
-                        ? `Filter matches to ${resolvedSector} sector stocks`
-                        : 'Sector filter available for Nifty 50 stocks'
-                    }
-                  >
-                    {resolvedSector ? `Same Sector (${resolvedSector})` : 'Same Sector'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.scopePill} ${matchScope === 'same_stock' ? styles.scopePillActive : ''}`}
-                    onClick={() => setMatchScope('same_stock')}
-                    disabled={!canFilterSameStock}
-                    title={
-                      canFilterSameStock
-                        ? `Match only against ${activeFriendlyName}'s own past history`
-                        : 'Same-stock history available for Nifty 50 indexed symbols'
-                    }
-                  >
-                    Same Stock
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ── Historical Retrieval Summary Banner ── */}
-            {outcomeSummary && !isSearching && (
-              <div className={styles.summaryBanner}>
-                <div className={styles.summaryMain}>
-                  <span
-                    className={`${styles.summaryIcon} ${
-                      outcomeSummary.avgPct >= 0 ? styles.summaryIconPos : styles.summaryIconNeg
-                    }`}
-                  >
-                    {outcomeSummary.avgPct >= 0 ? (
-                      <TrendingUp size={18} />
-                    ) : (
-                      <TrendingDown size={18} />
-                    )}
-                  </span>
-                  <div className={styles.summaryTextWrap}>
-                    <p className={styles.summaryHeadline}>
-                      <strong>{outcomeSummary.totalWithOutcome}</strong> matched setups ·{' '}
-                      <strong>
-                        {outcomeSummary.positiveCount}/{outcomeSummary.totalWithOutcome}
-                      </strong>{' '}
-                      positive <strong>{lastSearchedOutcomeDays}d later</strong>
-                    </p>
-                    <p className={styles.summaryNote}>
-                      Historical chart retrieval only — not a price prediction or financial advice.
-                    </p>
-                  </div>
-                </div>
-
-                <div className={styles.summaryStats}>
-                  <div className={styles.summaryStat}>
-                    <span className={styles.summaryStatLabel}>Avg Move</span>
-                    <span
-                      className={`${styles.summaryStatValue} ${
-                        outcomeSummary.avgPct >= 0 ? styles.textPos : styles.textNeg
-                      }`}
-                    >
-                      {outcomeSummary.avgPct >= 0 ? '+' : ''}
-                      {outcomeSummary.avgPct.toFixed(2)}%
-                    </span>
-                  </div>
-                  <div className={styles.summaryStat}>
-                    <span className={styles.summaryStatLabel}>Best</span>
-                    <span className={`${styles.summaryStatValue} ${styles.textPos}`}>
-                      {outcomeSummary.bestPct >= 0 ? '+' : ''}
-                      {outcomeSummary.bestPct.toFixed(2)}%
-                    </span>
-                  </div>
-                  <div className={styles.summaryStat}>
-                    <span className={styles.summaryStatLabel}>Worst</span>
-                    <span
-                      className={`${styles.summaryStatValue} ${
-                        outcomeSummary.worstPct >= 0 ? styles.textPos : styles.textNeg
-                      }`}
-                    >
-                      {outcomeSummary.worstPct >= 0 ? '+' : ''}
-                      {outcomeSummary.worstPct.toFixed(2)}%
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ── Chart area ── */}
+          <section className={styles.results}>
             {searchOhlcv.length > 0 && (
               <div className={styles.chartSection}>
-                {/* Tab switcher — Pattern Overlay first */}
-                <div className={styles.tabs}>
-                  {matches.length > 0 && (
+                <div className={styles.chartHeaderBar}>
+                  <div className={styles.tabs}>
+                    {matches.length > 0 && (
+                      <button
+                        id="tab-overlay"
+                        type="button"
+                        className={`${styles.tab} ${activeTab === 'overlay' ? styles.tabActive : ''}`}
+                        onClick={() => setActiveTab('overlay')}
+                      >
+                        <GitBranch size={14} />
+                        Pattern Overlay
+                      </button>
+                    )}
                     <button
-                      id="tab-overlay"
+                      id="tab-candlestick"
                       type="button"
-                      className={`${styles.tab} ${activeTab === 'overlay' ? styles.tabActive : ''}`}
-                      onClick={() => setActiveTab('overlay')}
+                      className={`${styles.tab} ${activeTab === 'candlestick' ? styles.tabActive : ''}`}
+                      onClick={() => setActiveTab('candlestick')}
                     >
-                      <GitBranch size={14} />
-                      Pattern Overlay &amp; Outcome
+                      <BarChart2 size={14} />
+                      Price Chart
                     </button>
-                  )}
-                  <button
-                    id="tab-candlestick"
-                    type="button"
-                    className={`${styles.tab} ${activeTab === 'candlestick' ? styles.tabActive : ''}`}
-                    onClick={() => setActiveTab('candlestick')}
-                  >
-                    <BarChart2 size={14} />
-                    Price Chart
-                  </button>
+                  </div>
+
+                  {/* Compact inline KPI pills (replaces verbose Summary Banner) */}
+                  <div className={styles.kpiStrip}>
+                    {isUpdatingMatches && (
+                      <span className={styles.updatingTag}>Updating…</span>
+                    )}
+                    {outcomeSummary && !isSearching && (
+                      <>
+                        <span className={styles.kpiPill}>
+                          <strong>
+                            {outcomeSummary.positiveCount}/{outcomeSummary.totalWithOutcome}
+                          </strong>{' '}
+                          up
+                        </span>
+                        <span className={styles.kpiPill}>
+                          Avg{' '}
+                          <strong
+                            className={
+                              outcomeSummary.avgPct >= 0 ? styles.textPos : styles.textNeg
+                            }
+                          >
+                            {outcomeSummary.avgPct >= 0 ? '+' : ''}
+                            {outcomeSummary.avgPct.toFixed(2)}%
+                          </strong>
+                        </span>
+                        <span className={styles.kpiPill}>
+                          <strong
+                            className={
+                              outcomeSummary.worstPct >= 0 ? styles.textPos : styles.textNeg
+                            }
+                          >
+                            {outcomeSummary.worstPct >= 0 ? '+' : ''}
+                            {outcomeSummary.worstPct.toFixed(1)}%
+                          </strong>
+                          {' / '}
+                          <strong className={styles.textPos}>
+                            {outcomeSummary.bestPct >= 0 ? '+' : ''}
+                            {outcomeSummary.bestPct.toFixed(1)}%
+                          </strong>
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {activeTab === 'overlay' && matches.length > 0 && (
@@ -548,7 +618,7 @@ export default function HomePage() {
                     outcomeDays={lastSearchedOutcomeDays}
                     selectedMatchIdx={selectedMatchIdx}
                     onSelectMatch={handleToggleSelectMatch}
-                    height={380}
+                    height={360}
                   />
                 )}
                 {activeTab === 'candlestick' && (
@@ -558,7 +628,7 @@ export default function HomePage() {
                     onPeriodChange={handlePeriodChange}
                     isLoading={isPriceChartLoading}
                     error={priceChartError}
-                    height={380}
+                    height={360}
                   />
                 )}
               </div>
@@ -566,12 +636,6 @@ export default function HomePage() {
 
             {/* ── Match cards ── */}
             <div className={styles.matchSection}>
-              <div className={styles.matchHeader}>
-                <h3 className={styles.matchTitle}>Historical Pattern Matches</h3>
-                <span className={styles.matchHint}>
-                  Click any card to focus its line on the overlay chart
-                </span>
-              </div>
               {!isSearching && !isUpdatingMatches && matches.length === 0 && matchScope !== 'all' ? (
                 <div className={styles.emptyScope}>
                   <span>
@@ -580,9 +644,9 @@ export default function HomePage() {
                   <button
                     type="button"
                     className={styles.scopeResetBtn}
-                    onClick={() => setMatchScope('all')}
+                    onClick={() => handleScopeClick('all')}
                   >
-                    Search all Nifty 50
+                    Search All Nifty 50
                   </button>
                 </div>
               ) : (
@@ -594,6 +658,10 @@ export default function HomePage() {
                 />
               )}
             </div>
+
+            <p className={styles.footerDisclaimer}>
+              Historical chart retrieval ({windowSize}d shape) — not a price prediction or financial advice.
+            </p>
           </section>
         )}
       </main>
