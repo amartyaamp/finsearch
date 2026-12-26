@@ -1,0 +1,12 @@
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="finsearch-logo-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1e293b"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#finsearch-logo-bg)" stroke="#334155" stroke-width="1.2"/>
+  <path d="M5 21.5L10.5 16.5L15 19.5L21 11.5L26.5 14" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.5 2.5" opacity="0.9"/>
+  <path d="M5 18.5L10.5 13L15 16L21 8.5L26.5 11" stroke="#818cf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="21" cy="8.5" r="2.1" fill="#e0e7ff"/>
+</svg>
