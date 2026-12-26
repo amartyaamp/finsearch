@@ -428,7 +428,7 @@ export default function HomePage() {
                 title={
                   canFilterSameSector
                     ? `Match against ${resolvedSector} sector stocks`
-                    : 'Sector filter available for Nifty 50 stocks'
+                    : 'Sector filter available for indexed NSE stocks'
                 }
               >
                 <span>Same Sector</span>
@@ -445,7 +445,7 @@ export default function HomePage() {
                 title={
                   canFilterSameStock
                     ? `Match only against ${activeFriendlyName}'s own past history`
-                    : 'Same-stock history available for Nifty 50 stocks'
+                    : 'Same-stock history available for indexed NSE stocks'
                 }
               >
                 Same Stock
@@ -456,7 +456,7 @@ export default function HomePage() {
                 className={`${styles.scopeBtn} ${matchScope === 'all' ? styles.scopeBtnActive : ''}`}
                 onClick={() => handleScopeClick('all')}
               >
-                All Nifty 50
+                All Stocks
               </button>
             </div>
 
@@ -479,7 +479,7 @@ export default function HomePage() {
             <div className={styles.fallbackCue}>
               <span className={styles.fallbackDot} />
               <span>
-                Showing All Nifty 50 · external ticker ({activeSymbol} isn&apos;t in indexed sectors)
+                Showing All Stocks · external ticker ({activeSymbol} isn&apos;t in indexed sectors)
               </span>
             </div>
           )}
@@ -646,7 +646,7 @@ export default function HomePage() {
                     className={styles.scopeResetBtn}
                     onClick={() => handleScopeClick('all')}
                   >
-                    Search All Nifty 50
+                    Search All Stocks
                   </button>
                 </div>
               ) : (

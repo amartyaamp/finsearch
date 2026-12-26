@@ -3,26 +3,22 @@
 from typing import Dict, Iterable, List, Optional
 
 INSTRUMENT_SECTORS: Dict[str, str] = {
-    # Indices
+    # Indices (3)
     "^NSEI": "Indices",
     "^NSEBANK": "Indices",
     "^BSESN": "Indices",
     "^CNXIT": "Indices",
     "^NSEMDCP50": "Indices",
-    # Auto
-    "MARUTI.NS": "Auto",
-    "M&M.NS": "Auto",
-    "BAJAJ-AUTO.NS": "Auto",
-    "EICHERMOT.NS": "Auto",
-    "TMPV.NS": "Auto",
-    # Banking
+    # Banking (8)
     "HDFCBANK.NS": "Banking",
     "ICICIBANK.NS": "Banking",
     "SBIN.NS": "Banking",
     "KOTAKBANK.NS": "Banking",
     "AXISBANK.NS": "Banking",
     "INDUSINDBK.NS": "Banking",
-    # Financial Services
+    "BANKBARODA.NS": "Banking",
+    "PNB.NS": "Banking",
+    # Financial Services & Markets (10)
     "BAJFINANCE.NS": "Financial Services",
     "BAJAJFINSV.NS": "Financial Services",
     "HDFCLIFE.NS": "Financial Services",
@@ -30,53 +26,104 @@ INSTRUMENT_SECTORS: Dict[str, str] = {
     "JIOFIN.NS": "Financial Services",
     "SHRIRAMFIN.NS": "Financial Services",
     "BSE.NS": "Financial Services",
-    # IT
+    "CDSL.NS": "Financial Services",
+    "MCX.NS": "Financial Services",
+    "ANGELONE.NS": "Financial Services",
+    # IT (8)
     "TCS.NS": "IT",
     "INFY.NS": "IT",
     "HCLTECH.NS": "IT",
     "TECHM.NS": "IT",
     "WIPRO.NS": "IT",
-    # Pharma & Healthcare
+    "COFORGE.NS": "IT",
+    "PERSISTENT.NS": "IT",
+    "KPITTECH.NS": "IT",
+    # Auto & EV (8)
+    "MARUTI.NS": "Auto",
+    "M&M.NS": "Auto",
+    "BAJAJ-AUTO.NS": "Auto",
+    "EICHERMOT.NS": "Auto",
+    "TMPV.NS": "Auto",
+    "HEROMOTOCO.NS": "Auto",
+    "TVSMOTOR.NS": "Auto",
+    "OLAELEC.NS": "Auto",
+    # New-Age & Consumer Tech (9)
+    "ETERNAL.NS": "New-Age Tech",
+    "NYKAA.NS": "New-Age Tech",
+    "HONASA.NS": "New-Age Tech",
+    "PAYTM.NS": "New-Age Tech",
+    "POLICYBZR.NS": "New-Age Tech",
+    "SWIGGY.NS": "New-Age Tech",
+    "FIRSTCRY.NS": "New-Age Tech",
+    "NAUKRI.NS": "New-Age Tech",
+    "DELHIVERY.NS": "New-Age Tech",
+    # Consumer & Retail (8)
+    "TITAN.NS": "Consumer & Retail",
+    "ASIANPAINT.NS": "Consumer & Retail",
+    "TRENT.NS": "Consumer & Retail",
+    "INDIGO.NS": "Consumer & Retail",
+    "DMART.NS": "Consumer & Retail",
+    "JUBLFOOD.NS": "Consumer & Retail",
+    "KALYANKJIL.NS": "Consumer & Retail",
+    "PIDILITIND.NS": "Consumer & Retail",
+    # FMCG (8)
+    "HINDUNILVR.NS": "FMCG",
+    "ITC.NS": "FMCG",
+    "NESTLEIND.NS": "FMCG",
+    "TATACONSUM.NS": "FMCG",
+    "BRITANNIA.NS": "FMCG",
+    "DABUR.NS": "FMCG",
+    "MARICO.NS": "FMCG",
+    "VBL.NS": "FMCG",
+    # Pharma & Healthcare (8)
     "SUNPHARMA.NS": "Pharma & Healthcare",
     "CIPLA.NS": "Pharma & Healthcare",
     "DRREDDY.NS": "Pharma & Healthcare",
     "APOLLOHOSP.NS": "Pharma & Healthcare",
     "MAXHEALTH.NS": "Pharma & Healthcare",
     "DIVISLAB.NS": "Pharma & Healthcare",
-    # FMCG
-    "HINDUNILVR.NS": "FMCG",
-    "ITC.NS": "FMCG",
-    "NESTLEIND.NS": "FMCG",
-    "TATACONSUM.NS": "FMCG",
-    "BRITANNIA.NS": "FMCG",
-    # Energy & Utilities
-    "RELIANCE.NS": "Energy & Utilities",
-    "ONGC.NS": "Energy & Utilities",
-    "NTPC.NS": "Energy & Utilities",
-    "POWERGRID.NS": "Energy & Utilities",
-    "COALINDIA.NS": "Energy & Utilities",
-    # Metals & Mining
+    "LUPIN.NS": "Pharma & Healthcare",
+    "AUROPHARMA.NS": "Pharma & Healthcare",
+    # Energy & Renewables (9)
+    "RELIANCE.NS": "Energy & Power",
+    "ONGC.NS": "Energy & Power",
+    "NTPC.NS": "Energy & Power",
+    "POWERGRID.NS": "Energy & Power",
+    "COALINDIA.NS": "Energy & Power",
+    "TATAPOWER.NS": "Energy & Power",
+    "SUZLON.NS": "Energy & Power",
+    "ADANIGREEN.NS": "Energy & Power",
+    "BPCL.NS": "Energy & Power",
+    # Defense & Railways (7)
+    "BEL.NS": "Defense & Railways",
+    "HAL.NS": "Defense & Railways",
+    "MAZDOCK.NS": "Defense & Railways",
+    "COCHINSHIP.NS": "Defense & Railways",
+    "BDL.NS": "Defense & Railways",
+    "RVNL.NS": "Defense & Railways",
+    "IRCTC.NS": "Defense & Railways",
+    # Infra & Materials (6)
+    "LT.NS": "Infra & Materials",
+    "ADANIENT.NS": "Infra & Materials",
+    "ADANIPORTS.NS": "Infra & Materials",
+    "GRASIM.NS": "Infra & Materials",
+    "ULTRACEMCO.NS": "Infra & Materials",
+    "AMBUJACEM.NS": "Infra & Materials",
+    # Metals & Mining (4)
     "TATASTEEL.NS": "Metals & Mining",
     "JSWSTEEL.NS": "Metals & Mining",
     "HINDALCO.NS": "Metals & Mining",
     "VEDL.NS": "Metals & Mining",
-    # Infra & Industrials
-    "LT.NS": "Infra & Industrials",
-    "ADANIENT.NS": "Infra & Industrials",
-    "ADANIPORTS.NS": "Infra & Industrials",
-    "GRASIM.NS": "Infra & Industrials",
-    "ULTRACEMCO.NS": "Infra & Industrials",
-    "BEL.NS": "Infra & Industrials",
-    "HAL.NS": "Infra & Industrials",
-    # Consumer & Services
-    "TITAN.NS": "Consumer & Services",
-    "ASIANPAINT.NS": "Consumer & Services",
-    "TRENT.NS": "Consumer & Services",
-    "ETERNAL.NS": "Consumer & Services",
-    "INDIGO.NS": "Consumer & Services",
-    "DMART.NS": "Consumer & Services",
-    # Telecom
+    # Real Estate (4)
+    "DLF.NS": "Real Estate",
+    "GODREJPROP.NS": "Real Estate",
+    "LODHA.NS": "Real Estate",
+    "OBEROIRLTY.NS": "Real Estate",
+    # Telecom (4)
     "BHARTIARTL.NS": "Telecom",
+    "INDUSTOWER.NS": "Telecom",
+    "IDEA.NS": "Telecom",
+    "TATACOMM.NS": "Telecom",
 }
 
 
