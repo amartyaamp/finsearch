@@ -9,6 +9,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Respo
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field, field_validator, model_validator
 import yfinance as yf
@@ -443,6 +444,146 @@ def _sort_and_dedupe_by_date(df: pd.DataFrame) -> Tuple[pd.DataFrame, Optional[L
     return work, date_strings
 
 
+_SELF_HISTORY_CACHE_TTL_SECONDS = 900.0
+_SELF_HISTORY_CACHE_MAX_ENTRIES = 32
+_self_history_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+_self_history_cache_lock = threading.Lock()
+
+
+def _dataframe_to_ohlcv_bars(df: pd.DataFrame) -> List[Dict[str, Any]]:
+    cleaned = _clean_ohlcv_dataframe(df)
+    cleaned, date_strings = _sort_and_dedupe_by_date(cleaned)
+    if cleaned.empty or not date_strings:
+        return []
+
+    bars: List[Dict[str, Any]] = []
+    opens = cleaned["Open"].tolist()
+    highs = cleaned["High"].tolist()
+    lows = cleaned["Low"].tolist()
+    closes = cleaned["Close"].tolist()
+    volumes = cleaned["Volume"].tolist()
+
+    for t_str, o, h, l, c, v in zip(date_strings, opens, highs, lows, closes, volumes):
+        fo, fh, fl, fc, fv = float(o), float(h), float(l), float(c), float(v)
+        if not (math.isfinite(fo) and math.isfinite(fh) and math.isfinite(fl) and math.isfinite(fc)):
+            continue
+        if not math.isfinite(fv):
+            fv = 0.0
+        bars.append(
+            {
+                "time": t_str,
+                "open": fo,
+                "high": fh,
+                "low": fl,
+                "close": fc,
+                "volume": fv,
+            }
+        )
+    return bars
+
+
+def _get_cached_5y_bars(symbol: str) -> List[Dict[str, Any]]:
+    key = symbol.strip().upper()
+    now = time.monotonic()
+    with _self_history_cache_lock:
+        cached = _self_history_cache.get(key)
+        if cached and (now - cached[0]) < _SELF_HISTORY_CACHE_TTL_SECONDS:
+            return cached[1]
+
+    df = yf.download(symbol, period="5y", progress=False)
+    if df is None or df.empty:
+        return []
+    bars = _dataframe_to_ohlcv_bars(df)
+    if bars:
+        with _self_history_cache_lock:
+            if len(_self_history_cache) >= _SELF_HISTORY_CACHE_MAX_ENTRIES:
+                oldest = min(_self_history_cache.items(), key=lambda kv: kv[1][0])[0]
+                _self_history_cache.pop(oldest, None)
+            _self_history_cache[key] = (now, bars)
+    return bars
+
+
+def _normalize_windows_matrix(arr: np.ndarray, window_size: int) -> np.ndarray:
+    """Vectorized Z-score normalization matching src/engine.cpp normalize_window."""
+    windows = np.lib.stride_tricks.sliding_window_view(arr.astype(np.float64), window_size)
+    means = windows.mean(axis=1, keepdims=True)
+    stds = np.sqrt(((windows - means) ** 2).mean(axis=1, keepdims=True))
+    stds = np.where(stds < 1e-5, 1.0, stds)
+    return ((windows - means) / stds).astype(np.float32)
+
+
+def _search_on_the_fly_same_stock(
+    symbol: str,
+    window_size: int,
+    k_neighbors: int,
+    outcome_days: int,
+) -> List[Dict[str, Any]]:
+    """Run exact C++-equivalent Z-score L2 search over a single stock's 5y history."""
+    bars = _get_cached_5y_bars(symbol)
+    if len(bars) < window_size:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Not enough historical data found for {symbol}",
+        )
+
+    # Need at least one non-overlapping earlier window before the last `window_size` bars
+    max_start_idx = len(bars) - 2 * window_size
+    if max_start_idx < 0:
+        return []
+
+    closes = np.array([b["close"] for b in bars], dtype=np.float64)
+    volumes = np.array([b["volume"] for b in bars], dtype=np.float64)
+
+    norm_c = _normalize_windows_matrix(closes, window_size)
+    norm_v = _normalize_windows_matrix(volumes, window_size)
+    all_vecs = np.concatenate([norm_c, norm_v], axis=1)  # shape: (n_windows, 2 * window_size)
+
+    query_vec = all_vecs[-1]
+    candidate_vecs = all_vecs[: max_start_idx + 1]
+
+    # Exact squared L2 distance (matches FAISS IndexFlatL2)
+    diff = candidate_vecs - query_vec
+    dists = np.sum(diff * diff, axis=1, dtype=np.float64)
+
+    k = min(k_neighbors, len(dists))
+    if k <= 0:
+        return []
+    top_indices = np.argsort(dists)[:k]
+
+    scale = float(2 * window_size)
+    matches: List[Dict[str, Any]] = []
+    norm_symbol = symbol.strip().upper()
+
+    for idx_np in top_indices:
+        idx = int(idx_np)
+        dist = float(dists[idx])
+        confidence = float(100.0 * math.exp(-dist / scale)) if scale > 0 else 0.0
+        match_bars = bars[idx : idx + window_size]
+        following = bars[idx + window_size : idx + window_size + outcome_days]
+
+        outcome: Optional[Dict[str, Any]] = None
+        if len(following) == outcome_days:
+            first_open = float(following[0]["open"])
+            last_close = float(following[-1]["close"])
+            if first_open > 0 and math.isfinite(first_open) and math.isfinite(last_close):
+                pct = ((last_close - first_open) / first_open) * 100.0
+                outcome = {"pct": pct, "bars": following}
+
+        matches.append(
+            {
+                "instrument": norm_symbol,
+                "start_date": match_bars[0]["time"],
+                "end_date": match_bars[-1]["time"],
+                "distance": dist,
+                "confidence_score": confidence,
+                "bars": match_bars,
+                "outcome": outcome,
+            }
+        )
+
+    return matches
+
+
 @app.post("/search/symbol")
 def search_symbol(
     req: SymbolSearchRequest,
@@ -462,6 +603,33 @@ def search_symbol(
             status_code=503,
             detail="index incomplete — rebuild with pre_index.py",
         )
+
+    # Universal Same Stock: if symbol isn't pre-indexed, search its own 5y history on the fly
+    indexed_upper = {inst.upper() for inst in price_store.instruments()}
+    sym_upper = req.symbol.strip().upper()
+    if (
+        req.scope == "same_stock"
+        and req.instruments is None
+        and req.sector is None
+        and sym_upper not in indexed_upper
+    ):
+        try:
+            matches = _search_on_the_fly_same_stock(
+                req.symbol, req.window_size, req.k_neighbors, req.outcome_days
+            )
+            return {
+                "status": "success",
+                "scope": req.scope,
+                "sector": get_sector(req.symbol),
+                "results": matches,
+            }
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Failed to fetch data for symbol {req.symbol}: {str(exc)}",
+            )
 
     try:
         df = yf.download(req.symbol, period="1y", progress=False)
@@ -518,11 +686,17 @@ def search_symbol(
             scope=req.scope,
             query_symbol=req.symbol,
         )
+        exclude_inst = req.symbol
+        if sym_upper not in indexed_upper and sym_upper.endswith(".BO"):
+            ns_twin = f"{sym_upper[:-3]}.NS"
+            if ns_twin in indexed_upper:
+                exclude_inst = ns_twin
+
         raw_results = core.search(
             query_features,
             req.k_neighbors,
             req.window_size,
-            exclude_instrument=req.symbol,
+            exclude_instrument=exclude_inst,
             exclude_start_date=q_start_date,
             exclude_end_date=q_end_date,
             allowed_instruments=allowed_instruments,

@@ -81,10 +81,9 @@ export default function HomePage() {
   const [lastSearchedScope, setLastSearchedScope] = useState<MatchScope>('same_sector');
 
   // Indexed universe metadata from /health
-  const [indexedInstruments, setIndexedInstruments] = useState<Set<string>>(new Set());
   const [instrumentSectors, setInstrumentSectors] = useState<Record<string, string>>({});
   const [activeSector, setActiveSector] = useState<string | null>('Banking');
-  const [autoFallbackExternal, setAutoFallbackExternal] = useState(false);
+  const [scopeNote, setScopeNote] = useState<string | null>(null);
 
   // ── Data state (searchOhlcv decoupled from priceChartBars) ─
   const [searchOhlcv, setSearchOhlcv] = useState<OHLCVBar[]>([]);
@@ -130,16 +129,26 @@ export default function HomePage() {
 
       const knownSectors = instrumentSectorsRef.current;
       const sectorsLoaded = Object.keys(knownSectors).length > 0;
-      const knownSector = knownSectors[cleanedSym] ?? null;
+      const lookupSector = (s: string): string | null => {
+        if (knownSectors[s]) return knownSectors[s];
+        if (s.endsWith('.BO')) {
+          return knownSectors[`${s.slice(0, -3)}.NS`] ?? null;
+        }
+        return null;
+      };
+      const knownSector = lookupSector(cleanedSym);
 
-      // Smart default: Same Sector for indexed symbols; All Nifty 50 for external tickers
+      // 3-tier smart default:
+      // 1) Mapped sector -> Same Sector
+      // 2) Unmapped/global ticker (e.g. GOOG, AAPL) -> Same Stock (5y self-history)
+      // 3) Fallback -> All Stocks (if a recent IPO lacks enough self-history)
       let targetScope: MatchScope;
-      let fellBack = false;
+      let nextNote: string | null = null;
       if (explicitScope) {
         targetScope = explicitScope;
       } else if (sectorsLoaded && !knownSector) {
-        targetScope = 'all';
-        fellBack = true;
+        targetScope = 'same_stock';
+        nextNote = `Showing Same Stock · 5y self-history (${cleanedSym} isn't in an indexed sector)`;
       } else {
         targetScope = 'same_sector';
       }
@@ -149,7 +158,7 @@ export default function HomePage() {
       setSelectedMatchIdx(null);
       setMatchScope(targetScope);
       setLastSearchedScope(targetScope);
-      setAutoFallbackExternal(fellBack);
+      setScopeNote(nextNote);
       setActiveSector(knownSector);
       setIsSearching(true);
       setIsUpdatingMatches(false);
@@ -166,16 +175,23 @@ export default function HomePage() {
         let finalRes = initialSearchRes;
         let finalScope = targetScope;
 
-        // If /health wasn't loaded yet and Same Sector returned no sector for an external ticker,
-        // transparently fall back to All Nifty 50 with a subtle cue.
+        // If /health wasn't loaded yet and Same Sector had no sector, try Same Stock first
         if (
           !explicitScope &&
           targetScope === 'same_sector' &&
           !initialSearchRes.sector &&
           initialSearchRes.results.length === 0
         ) {
+          finalScope = 'same_stock';
+          nextNote = `Showing Same Stock · 5y self-history (${cleanedSym} isn't in an indexed sector)`;
+          finalRes = await searchSymbol(cleanedSym, windowSize, kNeighbors, outcomeDays, 'same_stock');
+          if (seq !== searchSeqRef.current) return;
+        }
+
+        // If Same Stock had no non-overlapping history (e.g. recent IPO < 120d), fall back to All Stocks
+        if (!explicitScope && finalScope === 'same_stock' && finalRes.results.length === 0) {
           finalScope = 'all';
-          fellBack = true;
+          nextNote = `Showing All Stocks · ${cleanedSym} has limited self-history`;
           finalRes = await searchSymbol(cleanedSym, windowSize, kNeighbors, outcomeDays, 'all');
           if (seq !== searchSeqRef.current) return;
         }
@@ -187,7 +203,7 @@ export default function HomePage() {
         setActiveSector(finalRes.sector ?? knownSector ?? null);
         setMatchScope(finalScope);
         setLastSearchedScope(finalScope);
-        setAutoFallbackExternal(fellBack);
+        setScopeNote(nextNote);
         setLastSearchedK(kNeighbors);
         setLastSearchedOutcomeDays(outcomeDays);
       } catch (err: unknown) {
@@ -212,8 +228,6 @@ export default function HomePage() {
     fetchHealth()
       .then((data) => {
         if (!active) return;
-        const instSet = new Set((data.instruments ?? []).map((s) => s.toUpperCase()));
-        setIndexedInstruments(instSet);
         const normalizedSectors: Record<string, string> = {};
         for (const [k, v] of Object.entries(data.instrument_sectors ?? {})) {
           normalizedSectors[k.toUpperCase()] = v;
@@ -375,15 +389,16 @@ export default function HomePage() {
   }, [matches]);
 
   const activeFriendlyName = activeSymbol ? getInstrumentDisplayName(activeSymbol) : '';
+  const activeUpper = activeSymbol.toUpperCase();
   const resolvedSector =
-    activeSector ?? (activeSymbol ? (instrumentSectors[activeSymbol.toUpperCase()] ?? null) : null);
-  const isSymbolIndexed =
-    Boolean(activeSymbol) &&
-    (indexedInstruments.size === 0
-      ? Boolean(resolvedSector)
-      : indexedInstruments.has(activeSymbol.toUpperCase()));
+    activeSector ??
+    (activeUpper
+      ? (instrumentSectors[activeUpper] ??
+        (activeUpper.endsWith('.BO')
+          ? (instrumentSectors[`${activeUpper.slice(0, -3)}.NS`] ?? null)
+          : null))
+      : null);
   const canFilterSameSector = Boolean(resolvedSector);
-  const canFilterSameStock = isSymbolIndexed;
 
   const handleToggleSelectMatch = useCallback((idx: number) => {
     setSelectedMatchIdx((prev) => (prev === idx ? null : idx));
@@ -391,7 +406,7 @@ export default function HomePage() {
   }, []);
 
   const handleScopeClick = useCallback((nextScope: MatchScope) => {
-    setAutoFallbackExternal(false);
+    setScopeNote(null);
     setMatchScope(nextScope);
   }, []);
 
@@ -441,12 +456,7 @@ export default function HomePage() {
                 type="button"
                 className={`${styles.scopeBtn} ${matchScope === 'same_stock' ? styles.scopeBtnActive : ''}`}
                 onClick={() => handleScopeClick('same_stock')}
-                disabled={!canFilterSameStock}
-                title={
-                  canFilterSameStock
-                    ? `Match only against ${activeFriendlyName}'s own past history`
-                    : 'Same-stock history available for indexed NSE stocks'
-                }
+                title={`Match against ${activeFriendlyName}'s own 5-year history`}
               >
                 Same Stock
               </button>
@@ -474,13 +484,11 @@ export default function HomePage() {
             </button>
           </div>
 
-          {/* Subtle external-ticker fallback cue */}
-          {autoFallbackExternal && activeSymbol && !isSearching && (
+          {/* Subtle smart-default scope cue */}
+          {scopeNote && activeSymbol && !isSearching && (
             <div className={styles.fallbackCue}>
               <span className={styles.fallbackDot} />
-              <span>
-                Showing All Stocks · external ticker ({activeSymbol} isn&apos;t in indexed sectors)
-              </span>
+              <span>{scopeNote}</span>
             </div>
           )}
 

@@ -130,7 +130,15 @@ INSTRUMENT_SECTORS: Dict[str, str] = {
 def get_sector(symbol: str) -> Optional[str]:
     if not symbol:
         return None
-    return INSTRUMENT_SECTORS.get(symbol.strip().upper())
+    upper = symbol.strip().upper()
+    if upper in INSTRUMENT_SECTORS:
+        return INSTRUMENT_SECTORS[upper]
+    # Resolve BSE (.BO) tickers to their NSE (.NS) twin when mapped (e.g. IRCTC.BO -> IRCTC.NS)
+    if upper.endswith(".BO"):
+        ns_twin = f"{upper[:-3]}.NS"
+        if ns_twin in INSTRUMENT_SECTORS:
+            return INSTRUMENT_SECTORS[ns_twin]
+    return None
 
 
 def instruments_for_sector(

@@ -1465,3 +1465,133 @@ def test_query_time_scope_and_instrument_filtering(tmp_path):
     )
     assert resp_empty.status_code == 200
     assert resp_empty.json()["results"] == []
+
+
+def test_universal_on_the_fly_same_stock_and_bse_sector_alias(tmp_path):
+    """Any unindexed symbol (e.g. GOOG) supports same_stock on the fly; .BO resolves .NS sector."""
+    _require_core()
+
+    # Index only IRCTC.NS (Defense & Railways)
+    rows_irctc = _generate_rows(150, start=date(2023, 1, 1), base_close=700.0)
+    irctc_csv = str(tmp_path / "irctc.csv")
+    _write_ohlcv_csv(irctc_csv, rows_irctc)
+    r = client.post(
+        "/index",
+        headers={"X-Admin-Key": ADMIN_KEY},
+        json={"source_path": irctc_csv, "instrument": "IRCTC.NS", "window_size": 60},
+    )
+    assert r.status_code == 200
+
+    # 1. GOOG is NOT in the index -> scope=same_stock runs on-the-fly over 5y self-history
+    rows_goog = _generate_rows(180, start=date(2023, 1, 1), base_close=120.0)
+    df_goog = pd.DataFrame(
+        {
+            "Open": [row[1] for row in rows_goog],
+            "High": [row[2] for row in rows_goog],
+            "Low": [row[3] for row in rows_goog],
+            "Close": [row[4] for row in rows_goog],
+            "Volume": [row[5] for row in rows_goog],
+        },
+        index=pd.to_datetime([row[0] for row in rows_goog]),
+    )
+    main._self_history_cache.clear()
+    with patch("main.yf.download", return_value=df_goog) as mock_dl:
+        resp_goog = client.post(
+            "/search/symbol",
+            headers={"X-API-Key": FREE_KEY},
+            json={
+                "symbol": "GOOG",
+                "window_size": 60,
+                "k_neighbors": 3,
+                "outcome_days": 20,
+                "scope": "same_stock",
+            },
+        )
+        assert resp_goog.status_code == 200
+        body = resp_goog.json()
+        assert body["scope"] == "same_stock"
+        assert body["sector"] is None
+        assert len(body["results"]) == 3
+        query_start = rows_goog[-60][0]
+        for match in body["results"]:
+            assert match["instrument"] == "GOOG"
+            assert match["end_date"] < query_start
+            assert len(match["bars"]) == 60
+            assert match["outcome"] is not None
+            assert len(match["outcome"]["bars"]) == 20
+
+        # Second call hits 15-min cache (no extra yf.download)
+        resp_goog2 = client.post(
+            "/search/symbol",
+            headers={"X-API-Key": FREE_KEY},
+            json={
+                "symbol": "GOOG",
+                "window_size": 60,
+                "k_neighbors": 5,
+                "outcome_days": 10,
+                "scope": "same_stock",
+            },
+        )
+        assert resp_goog2.status_code == 200
+        assert len(resp_goog2.json()["results"]) == 5
+        assert mock_dl.call_count == 1
+
+    # 2. IRCTC.BO resolves to IRCTC.NS's sector (Defense & Railways) under same_sector
+    tail_irctc = rows_irctc[-60:]
+    df_irctc_bo = pd.DataFrame(
+        {
+            "Open": [row[1] for row in tail_irctc],
+            "High": [row[2] for row in tail_irctc],
+            "Low": [row[3] for row in tail_irctc],
+            "Close": [row[4] for row in tail_irctc],
+            "Volume": [row[5] for row in tail_irctc],
+        },
+        index=pd.to_datetime([row[0] for row in tail_irctc]),
+    )
+    with patch("main.yf.download", return_value=df_irctc_bo):
+        resp_bo = client.post(
+            "/search/symbol",
+            headers={"X-API-Key": FREE_KEY},
+            json={
+                "symbol": "IRCTC.BO",
+                "window_size": 60,
+                "k_neighbors": 3,
+                "outcome_days": 20,
+                "scope": "same_sector",
+            },
+        )
+        assert resp_bo.status_code == 200
+        bo_body = resp_bo.json()
+        assert bo_body["sector"] == "Defense & Railways"
+        assert len(bo_body["results"]) == 3
+        bo_query_start = tail_irctc[0][0]
+        assert all(m["instrument"] == "IRCTC.NS" for m in bo_body["results"])
+        assert all(m["end_date"] < bo_query_start for m in bo_body["results"])
+
+    # 3. Recent IPO with only 80 bars (< 2 * window_size) returns empty cleanly on same_stock
+    rows_ipo = _generate_rows(80, start=date(2025, 1, 1), base_close=100.0)
+    df_ipo = pd.DataFrame(
+        {
+            "Open": [row[1] for row in rows_ipo],
+            "High": [row[2] for row in rows_ipo],
+            "Low": [row[3] for row in rows_ipo],
+            "Close": [row[4] for row in rows_ipo],
+            "Volume": [row[5] for row in rows_ipo],
+        },
+        index=pd.to_datetime([row[0] for row in rows_ipo]),
+    )
+    main._self_history_cache.clear()
+    with patch("main.yf.download", return_value=df_ipo):
+        resp_ipo = client.post(
+            "/search/symbol",
+            headers={"X-API-Key": FREE_KEY},
+            json={
+                "symbol": "FRESHIPO.NS",
+                "window_size": 60,
+                "k_neighbors": 3,
+                "outcome_days": 20,
+                "scope": "same_stock",
+            },
+        )
+        assert resp_ipo.status_code == 200
+        assert resp_ipo.json()["results"] == []
